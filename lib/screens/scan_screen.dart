@@ -1,12 +1,11 @@
-﻿import 'dart:ui';
-import 'package:flutter/foundation.dart' show kIsWeb;
+﻿import 'dart:convert';
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:geolocator/geolocator.dart';
 
 import 'package:mobile_retali/helpers/permission_helper.dart';
-import 'package:mobile_retali/services/qr_parser.dart';
 import 'package:mobile_retali/services/scan_service.dart';
 import 'package:mobile_retali/models/scan_result.dart';
 import 'riwayat_scan/history_screen.dart';
@@ -45,7 +44,6 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
   ScanResult? _lastScanResult;
 
   late final MobileScannerController _cameraController;
-  late final Future<bool> _cameraPermissionFuture;
   late final AudioPlayer _playerOk;
   late final ScanService _scanService;
 
@@ -78,12 +76,10 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
       curve: Curves.easeInOut,
     );
 
-    _cameraPermissionFuture = PermissionHelper.requestCameraPermission();
-
     _cameraController = MobileScannerController(
       detectionSpeed: DetectionSpeed.normal,
       autoStart: true,
-      facing: kIsWeb ? CameraFacing.front : CameraFacing.back,
+      facing: CameraFacing.back,
       torchEnabled: false,
     );
 
@@ -141,16 +137,14 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
         return;
       }
 
-      // Ambil lokasi cepat terakhir yang diketahui (tidak didukung di web)
-      if (!kIsWeb) {
-        final lastPos = await Geolocator.getLastKnownPosition();
-        if (lastPos != null && mounted) {
-          setState(() {
-            _currentPosition = lastPos;
-            _locationStatusText =
-                "${lastPos.latitude.toStringAsFixed(4)}, ${lastPos.longitude.toStringAsFixed(4)}";
-          });
-        }
+      // Ambil lokasi cepat terakhir yang diketahui
+      final lastPos = await Geolocator.getLastKnownPosition();
+      if (lastPos != null && mounted) {
+        setState(() {
+          _currentPosition = lastPos;
+          _locationStatusText =
+              "${lastPos.latitude.toStringAsFixed(4)}, ${lastPos.longitude.toStringAsFixed(4)}";
+        });
       }
 
       // Ambil koordinat akurat terbaru
@@ -218,6 +212,46 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
     } catch (_) {}
   }
 
+  String _firstField(String raw) => raw.split('|').first.trim();
+
+  bool _isPassportQR(String raw) {
+    final first = _firstField(raw);
+    return RegExp(r'^[A-Z]{1,2}[0-9]{6,9}$', caseSensitive: false).hasMatch(first);
+  }
+
+  bool _isJsonPassport(String raw) {
+    try {
+      final j = jsonDecode(raw);
+      return j is Map &&
+          (j.containsKey('passport') ||
+              j.containsKey('passport_number') ||
+              j.containsKey('passportNumber'));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  bool _isJsonKoper(String raw) {
+    try {
+      final j = jsonDecode(raw);
+      return j is Map &&
+          (j.containsKey('kode_koper') ||
+              j.containsKey('koper_code') ||
+              j.containsKey('koper'));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  bool _isKoperQR(String raw) {
+    if (_isJsonKoper(raw)) return true;
+    if (_isPassportQR(raw) || _isJsonPassport(raw)) return false;
+    final parts = raw.split('|').map((e) => e.trim()).toList();
+    if (parts.length >= 2) return true;
+    if (parts.length == 1 && parts.first.isNotEmpty && parts.first.length <= 15) return true;
+    return true;
+  }
+
   Future<void> _onDetect(BarcodeCapture capture) async {
     if (_scanLocked) return;
 
@@ -235,20 +269,16 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
     }
 
     if (_mode == ScanMode.koper) {
-      if (QrParser.isJsonPassport(cleaned) ||
-          QrParser.isLegacyPassportPattern(cleaned) ||
-          QrParser.isPipePassport(cleaned)) {
+      if (_isPassportQR(cleaned) || _isJsonPassport(cleaned)) {
         _lastScanResult = null;
         _showStatus("❌ QR PASPOR TERDETEKSI\n(Ganti mode ke Scan Paspor)", Colors.red);
         await Future.delayed(const Duration(milliseconds: 1000));
         _unlockScan();
         return;
       }
-      try {
-        QrParser.parseKoperQr(cleaned);
-      } on QrParseException catch (e) {
+      if (!_isKoperQR(cleaned)) {
         _lastScanResult = null;
-        _showStatus("❌ ${e.message}", Colors.red);
+        _showStatus("❌ FORMAT QR KOPER TIDAK VALID", Colors.red);
         await Future.delayed(const Duration(milliseconds: 1000));
         _unlockScan();
         return;
@@ -256,19 +286,9 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
     }
 
     if (_mode == ScanMode.paspor) {
-      if (QrParser.isJsonKoper(cleaned) ||
-          QrParser.isPipeKoper(cleaned)) {
+      if (_isJsonKoper(cleaned)) {
         _lastScanResult = null;
         _showStatus("❌ QR KOPER TERDETEKSI\n(Ganti mode ke Scan Koper)", Colors.red);
-        await Future.delayed(const Duration(milliseconds: 1000));
-        _unlockScan();
-        return;
-      }
-      try {
-        QrParser.parsePassportQr(cleaned);
-      } on QrParseException catch (e) {
-        _lastScanResult = null;
-        _showStatus("❌ ${e.message}", Colors.red);
         await Future.delayed(const Duration(milliseconds: 1000));
         _unlockScan();
         return;
@@ -376,7 +396,7 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<bool>(
-      future: _cameraPermissionFuture,
+      future: PermissionHelper.requestCameraPermission(),
       builder: (context, snapshot) {
         if (!snapshot.hasData) {
           return const Scaffold(
@@ -908,7 +928,6 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
 
     final isWrongModePassport = cleanMessage.contains("QR PASPOR TERDETEKSI");
     final isWrongModeKoper = cleanMessage.contains("QR KOPER TERDETEKSI");
-    final isDuplicateUrutan = cleanMessage.toLowerCase().contains("nomor urutan");
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(24),
@@ -975,9 +994,7 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
                           isSuccess
                               ? "Data berhasil tercatat ke sistem retali"
                               : (isWarning
-                                  ? (isDuplicateUrutan
-                                      ? "Ada duplikasi nomor urutan di kloter ini"
-                                      : "Item telah terdaftar sebelumnya")
+                                  ? "Item telah terdaftar sebelumnya"
                                   : "Silakan periksa kembali QR target"),
                           style: const TextStyle(
                             color: Color(0xFF94A3B8),
@@ -1473,22 +1490,22 @@ class _ScannerOverlayPainter extends CustomPainter {
     final Rect cutoutRect = Rect.fromLTWH(left, top, cutoutSize.width, cutoutSize.height);
     final RRect cutoutRRect = RRect.fromRectAndRadius(cutoutRect, Radius.circular(borderRadius));
 
-    // 1. Dark Cinematic Ambient Scrim (evenOdd guarantees a 100% clear cutout on all platforms)
+    // 1. Dark Ambient Scrim (pure black outside, 100% transparent inside cutout)
     final Path overlayPath = Path()
       ..fillType = PathFillType.evenOdd
       ..addRect(Rect.fromLTWH(0, 0, size.width, size.height))
       ..addRRect(cutoutRRect);
 
     final Paint scrimPaint = Paint()
-      ..color = const Color(0xFF0D1523).withValues(alpha: 0.78)
+      ..color = Colors.black.withValues(alpha: 0.72)
       ..style = PaintingStyle.fill;
     canvas.drawPath(overlayPath, scrimPaint);
 
-    // 2. Viewport Crisp Inner Border
+    // 2. Viewport Subtle Border
     final Paint borderPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.45)
+      ..color = Colors.white.withValues(alpha: 0.35)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5;
+      ..strokeWidth = 1.2;
     canvas.drawRRect(cutoutRRect, borderPaint);
 
     // 3. Futuristic Corner Brackets (L-Shape on 4 corners)
@@ -1532,14 +1549,14 @@ class _ScannerOverlayPainter extends CustomPainter {
       ..lineTo(cutoutRect.right, cutoutRect.bottom - cornerLength);
     canvas.drawPath(brPath, bracketPaint);
 
-    // 4. Clear Center Crosshair Reticle
+    // 4. Subtle Center Crosshair Reticle
     final double centerX = cutoutRect.center.dx;
     final double centerY = cutoutRect.center.dy;
     final double crossHairSize = 10.0;
     final Paint crossHairPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.42)
+      ..color = Colors.white.withValues(alpha: 0.22)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4;
+      ..strokeWidth = 1.0;
     canvas.drawLine(
       Offset(centerX - crossHairSize, centerY),
       Offset(centerX + crossHairSize, centerY),

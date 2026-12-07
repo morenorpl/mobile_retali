@@ -11,7 +11,6 @@ CREATE TABLE IF NOT EXISTS public.koper (
     nomor_telepon text,
     kloter text,
     scanned_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
-    no_urutan integer,
     latitude double precision,
     longitude double precision,
     created_at timestamp with time zone DEFAULT timezone('utc'::text, now()) NOT NULL
@@ -24,9 +23,6 @@ ADD COLUMN IF NOT EXISTS latitude double precision;
 ALTER TABLE public.koper 
 ADD COLUMN IF NOT EXISTS longitude double precision;
 
-ALTER TABLE public.koper 
-ADD COLUMN IF NOT EXISTS no_urutan integer;
-
 -- 2. Buat Tabel passport_scans jika belum ada
 CREATE TABLE IF NOT EXISTS public.passport_scans (
     id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
@@ -35,7 +31,6 @@ CREATE TABLE IF NOT EXISTS public.passport_scans (
     phone text,
     kloter text,
     scanned_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
-    no_urutan integer,
     latitude double precision,
     longitude double precision,
     scanned_at timestamp with time zone DEFAULT timezone('utc'::text, now()),
@@ -48,9 +43,6 @@ ADD COLUMN IF NOT EXISTS latitude double precision;
 
 ALTER TABLE public.passport_scans 
 ADD COLUMN IF NOT EXISTS longitude double precision;
-
-ALTER TABLE public.passport_scans 
-ADD COLUMN IF NOT EXISTS no_urutan integer;
 
 -- 3. Tambah Index untuk optimasi performa query koordinat & pencarian
 CREATE INDEX IF NOT EXISTS idx_koper_latitude ON public.koper (latitude);
