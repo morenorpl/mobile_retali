@@ -146,7 +146,7 @@ class _HomeScreenState extends State<HomeScreen> {
         {"img": "assets/home/ceklis tugas.png", "label": "Ceklis\nTugas"},
         {
           "img": "assets/home/itinerary perjalanan.png",
-          "label": "Itinerary\nPerjalanan",
+          "label": "Dokumen\nPerjalanan",
         },
       ]);
 

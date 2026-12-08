@@ -17,7 +17,7 @@ class _ChecklistListScreenState extends State<ChecklistListScreen> {
   List<ChecklistSummary> _items = [];
   Timer? _timer;
   bool _isFirstLoad = true;
-  int _selectedFilter = 0; // 0: Semua, 1: Belum Selesai, 2: Selesai
+  int _selectedFilter = 0; // 0: Belum Selesai, 1: Selesai, 2: Semua
 
   // Retali-Sistem Palette (Navy & Gold)
   static const Color primaryDark = Color(0xFF0D1523);
@@ -169,11 +169,11 @@ class _ChecklistListScreenState extends State<ChecklistListScreen> {
 
   List<ChecklistSummary> get _filteredItems {
     switch (_selectedFilter) {
-      case 1:
-        return _items.where((t) => !t.submitted).toList();
-      case 2:
-        return _items.where((t) => t.submitted).toList();
       case 0:
+        return _items.where((t) => !t.submitted).toList();
+      case 1:
+        return _items.where((t) => t.submitted).toList();
+      case 2:
       default:
         return _items;
     }
@@ -587,13 +587,13 @@ class _ChecklistListScreenState extends State<ChecklistListScreen> {
   }
 
   // ===========================================================================
-  // 🏷️ FILTER TABS (Semua, Belum Selesai, Selesai)
+  // 🏷️ FILTER TABS (Belum Selesai, Selesai, Semua)
   // ===========================================================================
   Widget _buildFilterTabs(int total, int pending, int completed) {
     final tabs = [
-      {'title': 'Semua', 'count': total},
       {'title': 'Belum Selesai', 'count': pending},
       {'title': 'Selesai', 'count': completed},
+      {'title': 'Semua', 'count': total},
     ];
 
     return Container(
@@ -830,7 +830,7 @@ class _ChecklistListScreenState extends State<ChecklistListScreen> {
             Text(
               isTotalEmpty
                   ? 'Belum Ada Checklist'
-                  : _selectedFilter == 1
+                  : _selectedFilter == 0
                       ? 'Semua Checklist Selesai! 🎉'
                       : 'Belum Ada Checklist Selesai',
               style: const TextStyle(
@@ -843,7 +843,7 @@ class _ChecklistListScreenState extends State<ChecklistListScreen> {
             Text(
               isTotalEmpty
                   ? 'Saat ini belum ada tugas checklist yang dijadwalkan.'
-                  : _selectedFilter == 1
+                  : _selectedFilter == 0
                       ? 'MasyaAllah, seluruh checklist telah dikerjakan dengan tuntas.'
                       : 'Belum ada checklist yang selesai dikerjakan pada tab ini.',
               textAlign: TextAlign.center,
@@ -858,7 +858,7 @@ class _ChecklistListScreenState extends State<ChecklistListScreen> {
               OutlinedButton.icon(
                 onPressed: () {
                   setState(() {
-                    _selectedFilter = 0;
+                    _selectedFilter = 2;
                   });
                 },
                 icon: const Icon(Icons.list_alt_rounded, size: 18),
