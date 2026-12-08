@@ -21,6 +21,7 @@ import 'package:mobile_retali/screens/tugas_ceklis/checklist_list_screen.dart';
 import 'package:mobile_retali/widgets/running_notification_bar.dart';
 import 'package:mobile_retali/widgets/dual_clock_banner.dart';
 import 'package:mobile_retali/screens/itinerary/itinerary_list_page.dart';
+import 'package:mobile_retali/screens/dokumen_perjalanan/dokumen_perjalanan_screen.dart';
 import 'faq_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -829,6 +830,7 @@ class MenuItemWidget extends StatelessWidget {
               "Fiqih\nUmrah": const FiqihUmrahPage(),
               "Info\nPraktis": const InfoPraktisPage(),
               "Ceklis\nTugas": const ChecklistListScreen(),
+              "Dokumen\nPerjalanan": const DokumenPerjalananScreen(),
               "Itinerary\nPerjalanan": const ItineraryListPage(),
             };
 
