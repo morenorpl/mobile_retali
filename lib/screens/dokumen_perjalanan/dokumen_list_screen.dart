@@ -2317,7 +2317,7 @@ class _DokumenListScreenState extends State<DokumenListScreen> {
               ),
               const SizedBox(height: 8),
               const Text(
-                "Belum ada dokumen perjalanan yang tersedia di database. Tarik ke bawah untuk memuat ulang.",
+                "Belum ada dokumen perjalanan yang tersedia untuk Anda. Klik tombol untuk memuat ulang.",
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 14.5,
