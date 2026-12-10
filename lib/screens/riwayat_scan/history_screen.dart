@@ -8,14 +8,19 @@ enum HistoryType { koper, paspor }
 
 class HistoryScreen extends StatefulWidget {
   final bool isTab;
-  const HistoryScreen({super.key, this.isTab = false});
+  final HistoryType initialType;
+  const HistoryScreen({
+    super.key,
+    this.isTab = false,
+    this.initialType = HistoryType.koper,
+  });
 
   @override
   HistoryScreenState createState() => HistoryScreenState();
 }
 
 class HistoryScreenState extends State<HistoryScreen> {
-  HistoryType _type = HistoryType.koper;
+  late HistoryType _type;
   late Future<List<dynamic>> _futureScans;
   String? _currentKloter;
 
@@ -41,6 +46,7 @@ class HistoryScreenState extends State<HistoryScreen> {
   @override
   void initState() {
     super.initState();
+    _type = widget.initialType;
     _loadData();
   }
 
@@ -387,9 +393,12 @@ class HistoryScreenState extends State<HistoryScreen> {
                 }
 
                 final rawScans = snapshot.data ?? [];
-                final allScans = rawScans.cast<Map<String, dynamic>>();
+                final allScans = ApiService.sortScanRecords(
+                  rawScans,
+                  isKoper: _type == HistoryType.koper,
+                );
 
-                // In-memory search filtering
+                // In-memory search filtering (urutan 1, 2, 3... tetap terjaga)
                 final scans = _searchQuery.isEmpty
                     ? allScans
                     : allScans.where((scan) {
@@ -399,6 +408,8 @@ class HistoryScreenState extends State<HistoryScreen> {
                             ?.toString()
                             .toLowerCase() ??
                             '';
+                        final noUrutStr =
+                            (scan['no_urutan'] ?? '').toString().toLowerCase();
                         final nama = (scan['owner_name'] ??
                                 scan['nama_pemilik'] ??
                                 '')
@@ -415,6 +426,7 @@ class HistoryScreenState extends State<HistoryScreen> {
                             .toLowerCase();
                         final q = _searchQuery.toLowerCase();
                         return kode.contains(q) ||
+                            noUrutStr.contains(q) ||
                             nama.contains(q) ||
                             kloter.contains(q) ||
                             phone.contains(q);
@@ -467,6 +479,10 @@ class HistoryScreenState extends State<HistoryScreen> {
                       final lng = (scan['longitude'] != null)
                           ? double.tryParse(scan['longitude'].toString())
                           : null;
+                      final noUrutan = ApiService.extractScanOrderNumber(
+                        scan,
+                        isKoper: _type == HistoryType.koper,
+                      );
 
                       final itemKey =
                           '${scan['id']}_${kode?.toString() ?? index}';
@@ -509,6 +525,7 @@ class HistoryScreenState extends State<HistoryScreen> {
                         child: _ModernCard(
                           type: _type,
                           kode: kode?.toString() ?? '-',
+                          noUrutan: noUrutan,
                           nama: nama.toString(),
                           phone: phone.toString(),
                           kloter: kloter.toString(),
@@ -1102,6 +1119,7 @@ class HistoryScreenState extends State<HistoryScreen> {
 class _ModernCard extends StatelessWidget {
   final HistoryType type;
   final String kode;
+  final int? noUrutan;
   final String nama;
   final String phone;
   final String kloter;
@@ -1115,6 +1133,7 @@ class _ModernCard extends StatelessWidget {
   const _ModernCard({
     required this.type,
     required this.kode,
+    this.noUrutan,
     required this.nama,
     this.phone = '-',
     required this.kloter,
@@ -1202,6 +1221,32 @@ class _ModernCard extends StatelessWidget {
                         ],
                       ),
                     ),
+
+                    if (noUrutan != null && noUrutan.toString() != kode.trim()) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: accentGold.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: accentGold.withValues(alpha: 0.45),
+                            width: 1,
+                          ),
+                        ),
+                        child: Text(
+                          "No. $noUrutan",
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFFB45309),
+                          ),
+                        ),
+                      ),
+                    ],
 
                     const SizedBox(width: 8),
 

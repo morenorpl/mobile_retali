@@ -696,11 +696,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   label: "Riwayat",
                   isActive: _currentTabIndex == 1,
                   onTap: () {
-                    if (_currentTabIndex == 1) {
-                      _historyKey.currentState?.reload();
-                    } else {
+                    if (_currentTabIndex != 1) {
                       setState(() => _currentTabIndex = 1);
                     }
+                    _historyKey.currentState?.reload();
                   },
                 ),
                 _buildNavItem(

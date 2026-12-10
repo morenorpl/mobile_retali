@@ -290,6 +290,104 @@ class ApiService {
   }
 
   // =====================
+  // SCAN ORDERING HELPERS (URUTAN 1, 2, 3, ...)
+  // =====================
+  static int? parseNoUrutanValue(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is int) return raw > 0 ? raw : null;
+    final trimmed = raw.toString().trim();
+    if (trimmed.isEmpty) return null;
+    if (!RegExp(r'^\d+$').hasMatch(trimmed)) return null;
+    final parsed = int.tryParse(trimmed);
+    if (parsed == null || parsed <= 0) return null;
+    return parsed;
+  }
+
+  static int? extractScanOrderNumber(
+    Map<String, dynamic> scan, {
+    required bool isKoper,
+  }) {
+    final explicit = parseNoUrutanValue(scan['no_urutan']);
+    if (explicit != null) return explicit;
+
+    final rawCode = isKoper
+        ? (scan['kode_koper'] ?? scan['koper_code'])
+        : (scan['passport_number'] ?? scan['passport']);
+    return parseNoUrutanValue(rawCode);
+  }
+
+  static int _naturalCompare(String a, String b) {
+    final tokenRegex = RegExp(r'(\d+|\D+)');
+    final tokensA = tokenRegex.allMatches(a.trim()).map((m) => m.group(0)!).toList();
+    final tokensB = tokenRegex.allMatches(b.trim()).map((m) => m.group(0)!).toList();
+    final minLen = tokensA.length < tokensB.length ? tokensA.length : tokensB.length;
+
+    for (int i = 0; i < minLen; i++) {
+      final ta = tokensA[i];
+      final tb = tokensB[i];
+      final numA = BigInt.tryParse(ta);
+      final numB = BigInt.tryParse(tb);
+      if (numA != null && numB != null) {
+        final cmp = numA.compareTo(numB);
+        if (cmp != 0) return cmp;
+      } else {
+        final cmp = ta.toLowerCase().compareTo(tb.toLowerCase());
+        if (cmp != 0) return cmp;
+      }
+    }
+    return tokensA.length.compareTo(tokensB.length);
+  }
+
+  static int compareScanRecords(
+    Map<String, dynamic> a,
+    Map<String, dynamic> b, {
+    required bool isKoper,
+  }) {
+    final orderA = extractScanOrderNumber(a, isKoper: isKoper);
+    final orderB = extractScanOrderNumber(b, isKoper: isKoper);
+
+    if (orderA != null && orderB != null) {
+      if (orderA != orderB) return orderA.compareTo(orderB);
+    } else if (orderA != null) {
+      return -1;
+    } else if (orderB != null) {
+      return 1;
+    }
+
+    final codeA = (isKoper
+            ? (a['kode_koper'] ?? a['koper_code'] ?? '')
+            : (a['passport_number'] ?? a['passport'] ?? ''))
+        .toString();
+    final codeB = (isKoper
+            ? (b['kode_koper'] ?? b['koper_code'] ?? '')
+            : (b['passport_number'] ?? b['passport'] ?? ''))
+        .toString();
+    final codeCmp = _naturalCompare(codeA, codeB);
+    if (codeCmp != 0) return codeCmp;
+
+    final timeA = (a['scanned_at'] ?? a['created_at'] ?? '').toString();
+    final timeB = (b['scanned_at'] ?? b['created_at'] ?? '').toString();
+    final timeCmp = timeA.compareTo(timeB);
+    if (timeCmp != 0) return timeCmp;
+
+    final kloterA = (a['kloter'] ?? '').toString().toLowerCase();
+    final kloterB = (b['kloter'] ?? '').toString().toLowerCase();
+    return kloterA.compareTo(kloterB);
+  }
+
+  static List<Map<String, dynamic>> sortScanRecords(
+    List<dynamic> items, {
+    required bool isKoper,
+  }) {
+    final result = items
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    result.sort((a, b) => compareScanRecords(a, b, isKoper: isKoper));
+    return result;
+  }
+
+  // =====================
   // LOGIN
   // =====================
   static Future<Map<String, dynamic>> login(
@@ -721,7 +819,14 @@ class ApiService {
           query = query.eq('scanned_by', currentUserId);
         }
 
-        final res = await query.order('created_at', ascending: false);
+        List<dynamic> res;
+        try {
+          res = await query
+              .order('no_urutan', ascending: true, nullsFirst: false)
+              .order('scanned_at', ascending: true);
+        } catch (_) {
+          res = await query.order('created_at', ascending: true);
+        }
 
         list = res.map((row) {
           final map = Map<String, dynamic>.from(row as Map);
@@ -742,7 +847,10 @@ class ApiService {
         if (currentUserId != null && currentUserId.isNotEmpty) {
           path = 'passport_scans?scanned_by=eq.$currentUserId';
         }
-        final restData = await SupabaseService.restGet(path);
+        final restData = await SupabaseService.restGet(
+          path,
+          order: 'no_urutan.asc.nullslast,scanned_at.asc',
+        );
         if (restData.isNotEmpty) {
           list = restData.map((row) {
             final map = Map<String, dynamic>.from(row as Map);
@@ -775,8 +883,8 @@ class ApiService {
       } catch (_) {}
     }
 
-    // Filter berdasarkan kloter & akun petugas yang sedang login
-    return list.where((scan) {
+    // Filter berdasarkan kloter & akun petugas yang sedang login, lalu urutkan dari no 1 ke bawah
+    final filtered = list.where((scan) {
       final itemKloter = (scan['kloter'] ?? '').toString();
       final itemScannedBy = (scan['scanned_by'] ?? '').toString();
 
@@ -791,6 +899,8 @@ class ApiService {
       }
       return true;
     }).toList();
+
+    return sortScanRecords(filtered, isKoper: false);
   }
 
   // =====================
@@ -1293,11 +1403,15 @@ class ApiService {
         String namaPemilik = "-";
         String nomorTelepon = "-";
         String? qrKloter;
+        int? noUrutan;
 
         bool parsed = false;
         try {
           final j = jsonDecode(qrRaw);
           if (j is Map) {
+            noUrutan = parseNoUrutanValue(
+              j['no_urutan'] ?? j['nourutan'] ?? j['urutan'],
+            );
             kodeKoper = (j['kode_koper'] ??
                     j['koper_code'] ??
                     j['code'] ??
@@ -1330,10 +1444,17 @@ class ApiService {
 
         if (!parsed) {
           final parts = qrRaw.split('|').map((e) => e.trim()).toList();
-          kodeKoper = parts.isNotEmpty ? parts[0] : qrRaw.trim();
+          int startIdx = 1;
+          if (parts.length >= 5 && parseNoUrutanValue(parts[0]) != null) {
+            noUrutan = parseNoUrutanValue(parts[0]);
+            kodeKoper = parts[1];
+            startIdx = 2;
+          } else {
+            kodeKoper = parts.isNotEmpty ? parts[0] : qrRaw.trim();
+          }
 
-          for (int i = 1; i < parts.length; i++) {
-            final part = parts[i];
+          final rest = parts.length > startIdx ? parts.sublist(startIdx) : <String>[];
+          for (final part in rest) {
             if (part.toLowerCase().contains('kloter') ||
                 RegExp(r'^kloter[\s_-]?\d+', caseSensitive: false).hasMatch(part)) {
               qrKloter = part;
@@ -1344,20 +1465,21 @@ class ApiService {
             }
           }
 
-          if (qrKloter == null && parts.length >= 4 && parts[3].isNotEmpty && parts[3] != '-') {
-            qrKloter = parts[3];
+          if (qrKloter == null && rest.length >= 3 && rest[2].isNotEmpty && rest[2] != '-') {
+            qrKloter = rest[2];
           }
-          if (nomorTelepon == '-' && parts.length >= 3 && qrKloter != parts[2]) {
-            nomorTelepon = parts[2];
+          if (nomorTelepon == '-' && rest.length >= 2 && qrKloter != rest[1]) {
+            nomorTelepon = rest[1];
           }
-          if (namaPemilik == '-' && parts.length >= 2 && qrKloter != parts[1]) {
-            namaPemilik = parts[1];
+          if (namaPemilik == '-' && rest.isNotEmpty && qrKloter != rest[0]) {
+            namaPemilik = rest[0];
           }
         }
 
         if (kodeKoper.isEmpty) {
           kodeKoper = qrRaw.trim();
         }
+        noUrutan ??= parseNoUrutanValue(kodeKoper);
 
         // Cek data koper dari database (khusus kloter petugas) jika info kloter belum ada di QR
         if ((qrKloter == null || qrKloter.isEmpty) &&
@@ -1408,6 +1530,23 @@ class ApiService {
             ? qrKloter
             : userKloter.trim();
 
+        // Jika no_urutan belum ditemukan di QR maupun kode_koper,
+        // coba sinkronkan dari attendance_user berdasarkan nama & kloter
+        if (noUrutan == null && namaPemilik.isNotEmpty && namaPemilik != '-') {
+          try {
+            final attByName = await client
+                .from('attendance_user')
+                .select('kloter, no_urutan')
+                .ilike('jamaah_name', namaPemilik.trim());
+            for (final row in attByName) {
+              if (isSameKloter(targetKloter, row['kloter']?.toString())) {
+                noUrutan = parseNoUrutanValue(row['no_urutan']);
+                if (noUrutan != null) break;
+              }
+            }
+          } catch (_) {}
+        }
+
         // 3. CEK DATABASE: Apakah koper ini sudah pernah discan sebelumnya di kloter ini?
         // kode_koper juga berfungsi sebagai nomor urutan per kloter,
         // sehingga kode_koper yang sama boleh ada di kloter yang berbeda.
@@ -1433,16 +1572,44 @@ class ApiService {
           final existingScannedBy = existing['scanned_by']?.toString();
           if (existingScannedBy == null || existingScannedBy.trim().isEmpty) {
             final nowIso = DateTime.now().toUtc().toIso8601String();
-            final updated = await client.from('koper').update({
+            final updatePayload = <String, dynamic>{
               'scanned_by': currentUserId,
               'created_at': nowIso,
-            }).eq('id', existing['id']).select().single();
+            };
+            if (existing['no_urutan'] == null && noUrutan != null) {
+              updatePayload['no_urutan'] = noUrutan;
+            }
+            if (latitude != null) updatePayload['latitude'] = latitude;
+            if (longitude != null) updatePayload['longitude'] = longitude;
+
+            Map<String, dynamic> updated;
+            try {
+              updated = await client
+                  .from('koper')
+                  .update(updatePayload)
+                  .eq('id', existing['id'])
+                  .select()
+                  .single();
+            } catch (e) {
+              if (e.toString().contains('no_urutan') && updatePayload.containsKey('no_urutan')) {
+                updatePayload.remove('no_urutan');
+                updated = await client
+                    .from('koper')
+                    .update(updatePayload)
+                    .eq('id', existing['id'])
+                    .select()
+                    .single();
+              } else {
+                rethrow;
+              }
+            }
 
             return {
               'status': 'success',
               'success': true,
               'code': 200,
               'data': {
+                'no_urutan': updated['no_urutan'] ?? existing['no_urutan'] ?? noUrutan,
                 'koper_code': updated['kode_koper'] ?? kodeKoper,
                 'kode_koper': updated['kode_koper'] ?? kodeKoper,
                 'owner_name': updated['nama_pemilik'] ?? existing['nama_pemilik'],
@@ -1451,6 +1618,8 @@ class ApiService {
                 'nomor_telepon': updated['nomor_telepon'] ?? existing['nomor_telepon'],
                 'kloter': updated['kloter'] ?? existingKloter ?? targetKloter,
                 'scanned_by': updated['scanned_by'] ?? currentUserId,
+                'latitude': updated['latitude'] ?? latitude,
+                'longitude': updated['longitude'] ?? longitude,
                 'scanned_at': updated['created_at'] ?? nowIso,
                 'created_at': updated['created_at'] ?? nowIso,
               },
@@ -1507,19 +1676,34 @@ class ApiService {
           'scanned_by': currentUserId,
           'created_at': nowIso,
         };
+        if (noUrutan != null) {
+          insertPayload['no_urutan'] = noUrutan;
+        }
         if (latitude != null) {
           insertPayload['latitude'] = latitude;
         }
         if (longitude != null) {
           insertPayload['longitude'] = longitude;
         }
-        final inserted = await client.from('koper').insert(insertPayload).select().single();
+
+        Map<String, dynamic> inserted;
+        try {
+          inserted = await client.from('koper').insert(insertPayload).select().single();
+        } catch (e) {
+          if (e.toString().contains('no_urutan') && insertPayload.containsKey('no_urutan')) {
+            insertPayload.remove('no_urutan');
+            inserted = await client.from('koper').insert(insertPayload).select().single();
+          } else {
+            rethrow;
+          }
+        }
 
         return {
           'status': 'success',
           'success': true,
           'code': 200,
           'data': {
+            'no_urutan': inserted['no_urutan'] ?? noUrutan,
             'koper_code': inserted['kode_koper'] ?? kodeKoper,
             'kode_koper': inserted['kode_koper'] ?? kodeKoper,
             'owner_name': inserted['nama_pemilik'] ?? namaPemilik,
@@ -1609,11 +1793,15 @@ class ApiService {
         String ownerName = "-";
         String phone = "-";
         String? qrKloter;
+        int? noUrutan;
 
         bool parsed = false;
         try {
           final j = jsonDecode(qrRaw);
           if (j is Map) {
+            noUrutan = parseNoUrutanValue(
+              j['no_urutan'] ?? j['nourutan'] ?? j['urutan'],
+            );
             passportNumber = (j['passport_number'] ??
                     j['passport'] ??
                     j['passportNumber'] ??
@@ -1648,10 +1836,17 @@ class ApiService {
 
         if (!parsed) {
           final parts = qrRaw.split('|').map((e) => e.trim()).toList();
-          passportNumber = parts.isNotEmpty ? parts[0] : qrRaw.trim();
+          int startIdx = 1;
+          if (parts.length >= 5 && parseNoUrutanValue(parts[0]) != null) {
+            noUrutan = parseNoUrutanValue(parts[0]);
+            passportNumber = parts[1];
+            startIdx = 2;
+          } else {
+            passportNumber = parts.isNotEmpty ? parts[0] : qrRaw.trim();
+          }
 
-          for (int i = 1; i < parts.length; i++) {
-            final part = parts[i];
+          final rest = parts.length > startIdx ? parts.sublist(startIdx) : <String>[];
+          for (final part in rest) {
             if (part.toLowerCase().contains('kloter') ||
                 RegExp(r'^kloter[\s_-]?\d+', caseSensitive: false).hasMatch(part)) {
               qrKloter = part;
@@ -1662,31 +1857,32 @@ class ApiService {
             }
           }
 
-          if (qrKloter == null && parts.length >= 4 && parts[3].isNotEmpty && parts[3] != '-') {
-            qrKloter = parts[3];
+          if (qrKloter == null && rest.length >= 3 && rest[2].isNotEmpty && rest[2] != '-') {
+            qrKloter = rest[2];
           }
-          if (phone == '-' && parts.length >= 3 && qrKloter != parts[2]) {
-            phone = parts[2];
+          if (phone == '-' && rest.length >= 2 && qrKloter != rest[1]) {
+            phone = rest[1];
           }
-          if (ownerName == '-' && parts.length >= 2 && qrKloter != parts[1]) {
-            ownerName = parts[1];
+          if (ownerName == '-' && rest.isNotEmpty && qrKloter != rest[0]) {
+            ownerName = rest[0];
           }
         }
 
         if (passportNumber.isEmpty) {
           passportNumber = qrRaw.trim();
         }
+        noUrutan ??= parseNoUrutanValue(passportNumber);
 
-        // Cek data jamaah di attendance_user jika info kloter belum ada di QR
-        if (qrKloter == null || qrKloter.isEmpty) {
+        // Cek data jamaah di attendance_user jika info kloter atau no_urutan belum ada di QR
+        if (qrKloter == null || qrKloter.isEmpty || noUrutan == null) {
           try {
             final attUser = await client
                 .from('attendance_user')
-                .select('kloter, jamaah_name, phone_number')
+                .select('kloter, jamaah_name, phone_number, no_urutan')
                 .ilike('passport_number', passportNumber.trim())
                 .maybeSingle();
             if (attUser != null) {
-              if (attUser['kloter'] != null) {
+              if ((qrKloter == null || qrKloter.isEmpty) && attUser['kloter'] != null) {
                 qrKloter = attUser['kloter'].toString().trim();
               }
               if (ownerName == '-' && attUser['jamaah_name'] != null) {
@@ -1695,6 +1891,7 @@ class ApiService {
               if (phone == '-' && attUser['phone_number'] != null) {
                 phone = attUser['phone_number'].toString().trim();
               }
+              noUrutan ??= parseNoUrutanValue(attUser['no_urutan']);
             }
           } catch (_) {}
         }
@@ -1743,6 +1940,39 @@ class ApiService {
             ? qrKloter
             : userKloter.trim();
 
+        // Jika no_urutan belum ditemukan di QR maupun passport_number,
+        // coba sinkronkan dari attendance_user atau koper berdasarkan nama & kloter
+        if (noUrutan == null && ownerName.isNotEmpty && ownerName != '-') {
+          try {
+            final attByName = await client
+                .from('attendance_user')
+                .select('kloter, no_urutan')
+                .ilike('jamaah_name', ownerName.trim());
+            for (final row in attByName) {
+              if (isSameKloter(targetKloter, row['kloter']?.toString())) {
+                noUrutan = parseNoUrutanValue(row['no_urutan']);
+                if (noUrutan != null) break;
+              }
+            }
+          } catch (_) {}
+
+          if (noUrutan == null) {
+            try {
+              final koperByName = await client
+                  .from('koper')
+                  .select('kloter, no_urutan, kode_koper')
+                  .ilike('nama_pemilik', ownerName.trim());
+              for (final row in koperByName) {
+                if (isSameKloter(targetKloter, row['kloter']?.toString())) {
+                  noUrutan = parseNoUrutanValue(row['no_urutan']) ??
+                      parseNoUrutanValue(row['kode_koper']);
+                  if (noUrutan != null) break;
+                }
+              }
+            } catch (_) {}
+          }
+        }
+
         // 3. CEK DATABASE: Apakah paspor sudah pernah discan sebelumnya (oleh diri sendiri atau petugas lain)?
         final existingRows = await client
             .from('passport_scans')
@@ -1768,22 +1998,52 @@ class ApiService {
           final existingScannedBy = existing['scanned_by']?.toString();
           if (existingScannedBy == null || existingScannedBy.trim().isEmpty) {
             final nowIso = DateTime.now().toUtc().toIso8601String();
-            final updated = await client.from('passport_scans').update({
+            final updatePayload = <String, dynamic>{
               'scanned_by': currentUserId,
               'scanned_at': nowIso,
-            }).eq('id', existing['id']).select().single();
+            };
+            if (existing['no_urutan'] == null && noUrutan != null) {
+              updatePayload['no_urutan'] = noUrutan;
+            }
+            if (latitude != null) updatePayload['latitude'] = latitude;
+            if (longitude != null) updatePayload['longitude'] = longitude;
+
+            Map<String, dynamic> updated;
+            try {
+              updated = await client
+                  .from('passport_scans')
+                  .update(updatePayload)
+                  .eq('id', existing['id'])
+                  .select()
+                  .single();
+            } catch (e) {
+              if (e.toString().contains('no_urutan') && updatePayload.containsKey('no_urutan')) {
+                updatePayload.remove('no_urutan');
+                updated = await client
+                    .from('passport_scans')
+                    .update(updatePayload)
+                    .eq('id', existing['id'])
+                    .select()
+                    .single();
+              } else {
+                rethrow;
+              }
+            }
 
             return {
               'status': 'success',
               'success': true,
               'code': 200,
               'data': {
+                'no_urutan': updated['no_urutan'] ?? existing['no_urutan'] ?? noUrutan,
                 'passport_number': updated['passport_number'] ?? passportNumber,
                 'owner_name': updated['owner_name'] ?? existing['owner_name'],
                 'owner_phone': updated['phone'] ?? existing['phone'],
                 'phone': updated['phone'] ?? existing['phone'],
                 'kloter': updated['kloter'] ?? existingKloter ?? targetKloter,
                 'scanned_by': updated['scanned_by'] ?? currentUserId,
+                'latitude': updated['latitude'] ?? latitude,
+                'longitude': updated['longitude'] ?? longitude,
                 'scanned_at': updated['scanned_at'] ?? nowIso,
                 'created_at': updated['created_at'] ?? nowIso,
               },
@@ -1838,19 +2098,34 @@ class ApiService {
           'scanned_at': nowIso,
           'created_at': nowIso,
         };
+        if (noUrutan != null) {
+          insertPayload['no_urutan'] = noUrutan;
+        }
         if (latitude != null) {
           insertPayload['latitude'] = latitude;
         }
         if (longitude != null) {
           insertPayload['longitude'] = longitude;
         }
-        final inserted = await client.from('passport_scans').insert(insertPayload).select().single();
+
+        Map<String, dynamic> inserted;
+        try {
+          inserted = await client.from('passport_scans').insert(insertPayload).select().single();
+        } catch (e) {
+          if (e.toString().contains('no_urutan') && insertPayload.containsKey('no_urutan')) {
+            insertPayload.remove('no_urutan');
+            inserted = await client.from('passport_scans').insert(insertPayload).select().single();
+          } else {
+            rethrow;
+          }
+        }
 
         return {
           'status': 'success',
           'success': true,
           'code': 200,
           'data': {
+            'no_urutan': inserted['no_urutan'] ?? noUrutan,
             'passport_number': inserted['passport_number'] ?? passportNumber,
             'owner_name': inserted['owner_name'] ?? ownerName,
             'owner_phone': inserted['phone'] ?? phone,
@@ -1939,7 +2214,14 @@ class ApiService {
           query = query.eq('scanned_by', currentUserId);
         }
 
-        final res = await query.order('created_at', ascending: false);
+        List<dynamic> res;
+        try {
+          res = await query
+              .order('no_urutan', ascending: true, nullsFirst: false)
+              .order('created_at', ascending: true);
+        } catch (_) {
+          res = await query.order('created_at', ascending: true);
+        }
 
         list = res.map((row) {
           final map = Map<String, dynamic>.from(row as Map);
@@ -1962,7 +2244,10 @@ class ApiService {
         if (currentUserId != null && currentUserId.isNotEmpty) {
           path = 'koper?scanned_by=eq.$currentUserId';
         }
-        final restData = await SupabaseService.restGet(path);
+        final restData = await SupabaseService.restGet(
+          path,
+          order: 'no_urutan.asc.nullslast,created_at.asc',
+        );
         if (restData.isNotEmpty) {
           list = restData.map((row) {
             final map = Map<String, dynamic>.from(row as Map);
@@ -1997,8 +2282,8 @@ class ApiService {
       } catch (_) {}
     }
 
-    // Filter berdasarkan kloter & akun petugas yang sedang login
-    return list.where((scan) {
+    // Filter berdasarkan kloter & akun petugas yang sedang login, lalu urutkan dari no 1 ke bawah
+    final filtered = list.where((scan) {
       final itemKloter = (scan['kloter'] ?? '').toString();
       final itemScannedBy = (scan['scanned_by'] ?? '').toString();
 
@@ -2013,6 +2298,8 @@ class ApiService {
       }
       return true;
     }).toList();
+
+    return sortScanRecords(filtered, isKoper: true);
   }
 
   // =====================

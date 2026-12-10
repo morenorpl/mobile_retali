@@ -15,6 +15,7 @@ class ChecklistListScreen extends StatefulWidget {
 class _ChecklistListScreenState extends State<ChecklistListScreen> {
   late Future<List<ChecklistSummary>> _future;
   List<ChecklistSummary> _items = [];
+  Map<String, int> _draftCounts = {};
   Timer? _timer;
   bool _isFirstLoad = true;
   int _selectedFilter = 0; // 0: Belum Selesai, 1: Selesai, 2: Semua
@@ -95,11 +96,32 @@ class _ChecklistListScreenState extends State<ChecklistListScreen> {
     return false;
   }
 
+  Future<void> _refreshDraftCounts(List<ChecklistSummary> items) async {
+    final counts = <String, int>{};
+    for (final item in items) {
+      if (!item.submitted) {
+        final c = await TugasService.getLocalCheckedCount(
+          item.id,
+          assignmentId: item.assignmentId,
+        );
+        if (c > 0) {
+          counts[item.id.toString()] = c;
+        }
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _draftCounts = counts;
+      });
+    }
+  }
+
   Future<List<ChecklistSummary>> _loadData() async {
     try {
       final data = await TugasService.getChecklistList();
       _items = data;
       _isFirstLoad = false;
+      await _refreshDraftCounts(data);
       return data;
     } catch (e) {
       _isFirstLoad = false;
@@ -135,6 +157,7 @@ class _ChecklistListScreenState extends State<ChecklistListScreen> {
             doneAt: DateTime.now(),
           );
         }
+        _draftCounts.remove(item.id.toString());
         _future = Future.value(_items);
       });
 
@@ -164,6 +187,9 @@ class _ChecklistListScreenState extends State<ChecklistListScreen> {
 
       // Trigger refresh data asli dari server
       _loadData();
+    } else {
+      // Tetap perbarui indikator progress lokal (walau baru 1 soal diceklis dan belum selesai)
+      await _refreshDraftCounts(_items);
     }
   }
 
@@ -283,6 +309,8 @@ class _ChecklistListScreenState extends State<ChecklistListScreen> {
                             padding: const EdgeInsets.only(bottom: 14),
                             child: _ChecklistCard(
                               data: item,
+                              localCheckedCount:
+                                  _draftCounts[item.id.toString()] ?? 0,
                               onTap: () => _openDetail(item),
                               onKerjakan: item.canWork ? () => _openDetail(item) : null,
                             ),
@@ -898,11 +926,13 @@ class _ChecklistListScreenState extends State<ChecklistListScreen> {
 // =============================================================================
 class _ChecklistCard extends StatelessWidget {
   final ChecklistSummary data;
+  final int localCheckedCount;
   final VoidCallback? onKerjakan;
   final VoidCallback? onTap;
 
   const _ChecklistCard({
     required this.data,
+    this.localCheckedCount = 0,
     this.onKerjakan,
     this.onTap,
   });
@@ -1019,6 +1049,14 @@ class _ChecklistCard extends StatelessWidget {
                         children: [
                           _buildBadge(waktuLabel, waktuColor, waktuBg, waktuBorder, waktuIcon),
                           _buildBadge(kerjaLabel, kerjaColor, kerjaBg, kerjaBorder, kerjaIcon),
+                          if (!isSubmitted && localCheckedCount > 0)
+                            _buildBadge(
+                              '$localCheckedCount Diceklis',
+                              const Color(0xFFB45309),
+                              const Color(0xFFFFFBEB),
+                              const Color(0xFFFDE68A),
+                              Icons.bookmark_added_rounded,
+                            ),
                         ],
                       ),
                     ),
@@ -1232,22 +1270,24 @@ class _ChecklistCard extends StatelessWidget {
                           borderRadius: BorderRadius.circular(14),
                         ),
                       ),
-                      child: const Row(
+                      child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.edit_note_rounded, size: 20, color: accentGold),
-                          SizedBox(width: 8),
+                          const Icon(Icons.checklist_rounded, size: 20, color: accentGold),
+                          const SizedBox(width: 8),
                           Text(
-                            'Kerjakan Checklist',
-                            style: TextStyle(
+                            localCheckedCount > 0
+                                ? 'Lanjutkan Checklist'
+                                : 'Buka Checklist',
+                            style: const TextStyle(
                               fontSize: 14.5,
                               fontWeight: FontWeight.w700,
                               color: Colors.white,
                               letterSpacing: 0.2,
                             ),
                           ),
-                          SizedBox(width: 6),
-                          Icon(Icons.arrow_forward_rounded, size: 16, color: Colors.white70),
+                          const SizedBox(width: 6),
+                          const Icon(Icons.arrow_forward_rounded, size: 16, color: Colors.white70),
                         ],
                       ),
                     ),

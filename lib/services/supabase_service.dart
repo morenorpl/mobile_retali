@@ -74,7 +74,16 @@ class SupabaseService {
   /// REST Direct Helper: GET query dari table Supabase
   static Future<List<dynamic>> restGet(String table, {String order = 'created_at.desc'}) async {
     try {
-      final uri = Uri.parse('${SupabaseConfig.supabaseUrl}/rest/v1/$table?select=*&order=$order');
+      final hasQuery = table.contains('?');
+      final params = <String>[];
+      if (!table.contains('select=')) {
+        params.add('select=*');
+      }
+      if (!table.contains('order=') && order.isNotEmpty) {
+        params.add('order=$order');
+      }
+      final suffix = params.isEmpty ? '' : '${hasQuery ? '&' : '?'}${params.join('&')}';
+      final uri = Uri.parse('${SupabaseConfig.supabaseUrl}/rest/v1/$table$suffix');
       final res = await http.get(uri, headers: SupabaseConfig.restHeaders);
       if (res.statusCode >= 200 && res.statusCode < 300) {
         final decoded = jsonDecode(res.body);

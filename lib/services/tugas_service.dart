@@ -485,6 +485,229 @@ class TugasService {
     return ChecklistDetail.fromJson(data);
   }
 
+  // ===========================================================================
+  // =============== CHECKLIST PARTIAL PROGRESS PERSISTENCE ====================
+  // ===========================================================================
+
+  static String _checklistDraftKey(String idStr, {String? userId}) {
+    if (userId != null && userId.isNotEmpty) {
+      return 'checklist_checked_${userId}_$idStr';
+    }
+    return 'checklist_checked_$idStr';
+  }
+
+  static Future<String?> _getStoredUserId(SharedPreferences prefs) async {
+    return prefs.getString('user_id') ??
+        prefs.getString('id') ??
+        SupabaseService.client?.auth.currentUser?.id;
+  }
+
+  /// Muat daftar question_id yang sudah diceklis (dari SharedPreferences + fallback Supabase checklist_answers)
+  static Future<Set<String>> loadChecklistCheckedIds(
+    dynamic checklistId, {
+    String? assignmentId,
+    List<ChecklistQuestion>? questions,
+    bool isSubmitted = false,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final userId = await _getStoredUserId(prefs);
+    final primaryId = (assignmentId != null && assignmentId.isNotEmpty)
+        ? assignmentId
+        : checklistId.toString();
+    final rawId = checklistId.toString();
+
+    // 1. Cek draft lokal di SharedPreferences (tetap tersimpan saat keluar page / tutup aplikasi)
+    if (!isSubmitted) {
+      final candidateKeys = <String>{
+        _checklistDraftKey(primaryId, userId: userId),
+        _checklistDraftKey(rawId, userId: userId),
+        _checklistDraftKey(primaryId),
+        _checklistDraftKey(rawId),
+      };
+
+      for (final key in candidateKeys) {
+        final raw = prefs.getString(key);
+        if (raw != null) {
+          try {
+            final decoded = jsonDecode(raw);
+            if (decoded is List) {
+              return decoded.map((e) => e.toString()).toSet();
+            }
+          } catch (_) {}
+        }
+      }
+
+      // Migrasi kompatibilitas dari format draft lama (checklist_progress_<id>)
+      final legacyRaw = prefs.getString('checklist_progress_$rawId') ??
+          prefs.getString('checklist_progress_$primaryId');
+      if (legacyRaw != null && questions != null) {
+        try {
+          final data = jsonDecode(legacyRaw);
+          final answers = (data['answers'] as List?) ?? [];
+          final migrated = <String>{};
+          for (int i = 0; i < questions.length && i < answers.length; i++) {
+            if (answers[i]?.toString() == 'sudah') {
+              migrated.add(questions[i].id.toString());
+            }
+          }
+          if (migrated.isNotEmpty) {
+            await saveChecklistCheckedIds(
+              checklistId,
+              migrated,
+              assignmentId: assignmentId,
+              syncRemote: false,
+            );
+            return migrated;
+          }
+        } catch (_) {}
+      }
+    }
+
+    // 2. Coba ambil dari Supabase checklist_answers (untuk data sudah submit atau setelah login ulang)
+    final client = SupabaseService.client;
+    if (client != null) {
+      try {
+        final rows = await client
+            .from('checklist_answers')
+            .select('question_id, answer')
+            .eq('assignment_id', primaryId);
+
+        final remoteChecked = <String>{};
+        for (final r in rows) {
+          final qId = r['question_id']?.toString();
+          final ans = (r['answer'] ?? '').toString().toLowerCase().trim();
+          if (qId != null && qId.isNotEmpty && (ans.isEmpty || ans.startsWith('sudah') || ans == 'true')) {
+            remoteChecked.add(qId);
+          }
+        }
+
+        if (remoteChecked.isNotEmpty) {
+          if (!isSubmitted) {
+            await prefs.setString(
+              _checklistDraftKey(primaryId, userId: userId),
+              jsonEncode(remoteChecked.toList()),
+            );
+          }
+          return remoteChecked;
+        }
+      } catch (e) {
+        debugPrint('⚠️ Gagal muat checklist_answers dari Supabase: $e');
+      }
+    }
+
+    // 3. Jika tugas sudah selesai namun tabel checklist_answers kosong, tandai semua soal tercentang
+    if (isSubmitted && questions != null) {
+      return questions.map((q) => q.id.toString()).toSet();
+    }
+
+    return <String>{};
+  }
+
+  /// Simpan progress ceklis ke SharedPreferences (langsung permanen di perangkat)
+  /// dan sinkronkan per-soal ke Supabase checklist_answers TANPA mengubah status selesai.
+  static Future<void> saveChecklistCheckedIds(
+    dynamic checklistId,
+    Set<String> checkedIds, {
+    String? assignmentId,
+    String? toggledQuestionId,
+    bool? isChecked,
+    bool syncRemote = true,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final userId = await _getStoredUserId(prefs);
+    final primaryId = (assignmentId != null && assignmentId.isNotEmpty)
+        ? assignmentId
+        : checklistId.toString();
+    final rawId = checklistId.toString();
+
+    final encoded = jsonEncode(checkedIds.toList());
+    await prefs.setString(_checklistDraftKey(primaryId, userId: userId), encoded);
+    if (rawId != primaryId) {
+      await prefs.setString(_checklistDraftKey(rawId, userId: userId), encoded);
+    }
+
+    // Sinkronisasi best-effort per item ke Supabase checklist_answers
+    // (status di checklist_assignments tetap 'assigned' / belum selesai)
+    if (syncRemote && toggledQuestionId != null && isChecked != null) {
+      final client = SupabaseService.client;
+      if (client != null) {
+        try {
+          await client
+              .from('checklist_answers')
+              .delete()
+              .eq('assignment_id', primaryId)
+              .eq('question_id', toggledQuestionId);
+
+          if (isChecked) {
+            await client.from('checklist_answers').insert({
+              'assignment_id': primaryId,
+              'question_id': toggledQuestionId,
+              'answer': 'sudah',
+            });
+          }
+        } catch (e) {
+          debugPrint('⚠️ Sync parsial checklist_answers ($toggledQuestionId) dilewati: $e');
+        }
+      }
+    }
+  }
+
+  /// Hapus draft lokal setelah checklist resmi diselesaikan
+  static Future<void> clearChecklistDraft(
+    dynamic checklistId, {
+    String? assignmentId,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final userId = await _getStoredUserId(prefs);
+    final primaryId = (assignmentId != null && assignmentId.isNotEmpty)
+        ? assignmentId
+        : checklistId.toString();
+    final rawId = checklistId.toString();
+
+    final keys = <String>{
+      _checklistDraftKey(primaryId, userId: userId),
+      _checklistDraftKey(rawId, userId: userId),
+      _checklistDraftKey(primaryId),
+      _checklistDraftKey(rawId),
+      'checklist_progress_$primaryId',
+      'checklist_progress_$rawId',
+    };
+    for (final k in keys) {
+      await prefs.remove(k);
+    }
+  }
+
+  /// Ambil jumlah soal yang sudah diceklis secara lokal untuk badge progres di daftar checklist
+  static Future<int> getLocalCheckedCount(
+    dynamic checklistId, {
+    String? assignmentId,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final userId = await _getStoredUserId(prefs);
+    final primaryId = (assignmentId != null && assignmentId.isNotEmpty)
+        ? assignmentId
+        : checklistId.toString();
+    final rawId = checklistId.toString();
+
+    final candidateKeys = <String>{
+      _checklistDraftKey(primaryId, userId: userId),
+      _checklistDraftKey(rawId, userId: userId),
+      _checklistDraftKey(primaryId),
+      _checklistDraftKey(rawId),
+    };
+
+    for (final key in candidateKeys) {
+      final raw = prefs.getString(key);
+      if (raw != null) {
+        try {
+          final decoded = jsonDecode(raw);
+          if (decoded is List) return decoded.length;
+        } catch (_) {}
+      }
+    }
+    return 0;
+  }
+
   static Future<void> submitChecklist({
     required dynamic checklistId,
     required String namaPetugas,
@@ -517,7 +740,14 @@ class TugasService {
           }
         }
 
-        // 1. Simpan jawaban ke checklist_answers
+        // 1. Bersihkan jawaban parsial sebelumnya (jika ada) lalu simpan jawaban final ke checklist_answers
+        try {
+          await client
+              .from('checklist_answers')
+              .delete()
+              .eq('assignment_id', assignmentId);
+        } catch (_) {}
+
         for (final ans in answers) {
           final qId = ans['checklist_question_id'] ?? ans['question_id'];
           final val = ans['value'] ?? ans['answer'] ?? '';

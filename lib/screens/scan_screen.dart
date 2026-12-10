@@ -212,11 +212,18 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
     } catch (_) {}
   }
 
-  String _firstField(String raw) => raw.split('|').first.trim();
-
   bool _isPassportQR(String raw) {
-    final first = _firstField(raw);
-    return RegExp(r'^[A-Z]{1,2}[0-9]{6,9}$', caseSensitive: false).hasMatch(first);
+    final parts = raw.split('|').map((e) => e.trim()).toList();
+    final passportRegex = RegExp(r'^[A-Z]{1,2}[0-9]{6,9}$', caseSensitive: false);
+    if (parts.isNotEmpty && passportRegex.hasMatch(parts.first)) {
+      return true;
+    }
+    if (parts.length >= 5 &&
+        int.tryParse(parts[0]) != null &&
+        passportRegex.hasMatch(parts[1])) {
+      return true;
+    }
+    return false;
   }
 
   bool _isJsonPassport(String raw) {
@@ -549,7 +556,13 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
               onTap: () {
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => const HistoryScreen()),
+                  MaterialPageRoute(
+                    builder: (_) => HistoryScreen(
+                      initialType: _mode == ScanMode.paspor
+                          ? HistoryType.paspor
+                          : HistoryType.koper,
+                    ),
+                  ),
                 );
               },
             ),
@@ -1210,7 +1223,13 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
                         onPressed: () {
                           Navigator.push(
                             context,
-                            MaterialPageRoute(builder: (_) => const HistoryScreen()),
+                            MaterialPageRoute(
+                              builder: (_) => HistoryScreen(
+                                initialType: _mode == ScanMode.paspor
+                                    ? HistoryType.paspor
+                                    : HistoryType.koper,
+                              ),
+                            ),
                           );
                         },
                       ),
