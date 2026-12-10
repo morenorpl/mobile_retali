@@ -24,6 +24,8 @@ class NotificationItem {
   final DateTime createdAt;
   final DateTime? startDate;
   final DateTime? endDate;
+  final String? sourceId;
+  final String? sourceLabel;
 
   NotificationItem({
     required this.id,
@@ -37,7 +39,19 @@ class NotificationItem {
     required this.createdAt,
     this.startDate,
     this.endDate,
+    this.sourceId,
+    this.sourceLabel,
   });
+
+  bool get isItinerary => type == 'itinerary';
+  bool get isChecklist => type == 'checklist';
+  bool get isLocalSource => isItinerary || isChecklist;
+
+  /// Apakah notifikasi ini dihitung sebagai pengingat aktif yang belum dibaca.
+  /// Untuk jadwal otomatis Itinerary/Ceklis yang masih > 24 jam (abu-abu),
+  /// belum dihitung badge unread sampai masuk masa pengingat (24 Jam / 12 Jam / Harus Dikerjakan).
+  bool get countsAsActiveUnread =>
+      !isRead && (!isLocalSource || status != NotificationStatus.abuAbu);
 
   /// Hitung selisih jam antara jadwal kegiatan (startDate) dan waktu sekarang.
   /// diffHours > 0 : kegiatan di masa depan
@@ -45,7 +59,7 @@ class NotificationItem {
   double? get diffHours {
     if (startDate == null) return null;
     final now = DateTime.now();
-    return startDate!.difference(now).inMinutes / 60.0;
+    return startDate!.difference(now).inSeconds / 3600.0;
   }
 
   /// Penentuan status berdasarkan selisih jam terhadap startDate
@@ -68,7 +82,7 @@ class NotificationItem {
   String get statusLabel {
     switch (status) {
       case NotificationStatus.merah:
-        return 'Saat Kegiatan';
+        return 'Harus Dikerjakan';
       case NotificationStatus.kuning:
         return 'Peringatan 12 Jam';
       case NotificationStatus.hijau:
@@ -82,12 +96,24 @@ class NotificationItem {
   String get statusDescription {
     switch (status) {
       case NotificationStatus.merah:
-        return 'Petugas telah diingatkan saat kegiatan';
+        return isItinerary
+            ? 'Pengingat otomatis dari Itinerary: jadwal kegiatan sudah tiba'
+            : 'Petugas telah diingatkan saat kegiatan';
       case NotificationStatus.kuning:
-        return 'Petugas telah diingatkan 12 jam sebelum kegiatan';
+        return isItinerary
+            ? 'Pengingat otomatis dari Itinerary: 12 jam sebelum kegiatan'
+            : 'Petugas telah diingatkan 12 jam sebelum kegiatan';
       case NotificationStatus.hijau:
-        return 'Petugas telah diingatkan 24 jam sebelum kegiatan';
+        return isItinerary
+            ? 'Pengingat otomatis dari Itinerary: 24 jam sebelum kegiatan'
+            : 'Petugas telah diingatkan 24 jam sebelum kegiatan';
       case NotificationStatus.abuAbu:
+        if (isItinerary) {
+          return 'Terjadwal otomatis dari Itinerary (pengingat aktif saat H-24 jam, H-12 jam, dan tepat waktu)';
+        }
+        if (isChecklist) {
+          return 'Terjadwal otomatis dari Ceklis Tugas (pengingat aktif saat waktu buka mendekat)';
+        }
         return 'Belum ada peringatan terkirim (jadwal > 24 jam)';
     }
   }
@@ -95,8 +121,8 @@ class NotificationItem {
   /// Pesan pengingat dinamis sesuai instruksi:
   /// - hijau: '24 jam lagi [notif a] harus dilaksanakan'
   /// - kuning: '12 jam lagi [notif a] harus dilaksanakan'
-  /// - merah: 'Saatnya [notif a] dilaksanakan'
-  /// - abu-abu: 'Notifikasi telah dibuat admin (jadwal belum tiba)'
+  /// - merah: 'Saat ini [notif a] harus dilaksanakan'
+  /// - abu-abu: pesan terjadwal otomatis sesuai sumber
   String get dynamicReminderText {
     final cleanTitle = title.trim().isNotEmpty ? title.trim() : 'kegiatan';
     switch (status) {
@@ -107,6 +133,12 @@ class NotificationItem {
       case NotificationStatus.hijau:
         return '24 jam lagi $cleanTitle harus dilaksanakan';
       case NotificationStatus.abuAbu:
+        if (isItinerary) {
+          return 'Pengingat otomatis Itinerary untuk $cleanTitle (belum masuk H-24 jam)';
+        }
+        if (isChecklist) {
+          return 'Pengingat otomatis Ceklis Tugas untuk $cleanTitle (belum masuk waktu buka)';
+        }
         return 'Notifikasi telah dibuat oleh admin (belum masuk waktu pengingat)';
     }
   }
@@ -183,6 +215,8 @@ class NotificationItem {
       'created_at': createdAt.toIso8601String(),
       'start_date': startDate?.toIso8601String(),
       'end_date': endDate?.toIso8601String(),
+      'source_id': sourceId,
+      'source_label': sourceLabel,
       'status_label': statusLabel,
       'status_name': status.name,
       'dynamic_reminder': dynamicReminderText,
@@ -232,6 +266,8 @@ class NotificationItem {
       createdAt: parseDate(notifData['created_at'] ?? recipientData?['created_at']),
       startDate: parseNullableDate(notifData['start_date']),
       endDate: parseNullableDate(notifData['end_date']),
+      sourceId: notifData['source_id']?.toString(),
+      sourceLabel: notifData['source_label']?.toString(),
     );
   }
 
@@ -247,6 +283,8 @@ class NotificationItem {
     DateTime? createdAt,
     DateTime? startDate,
     DateTime? endDate,
+    String? sourceId,
+    String? sourceLabel,
   }) {
     return NotificationItem(
       id: id ?? this.id,
@@ -260,6 +298,8 @@ class NotificationItem {
       createdAt: createdAt ?? this.createdAt,
       startDate: startDate ?? this.startDate,
       endDate: endDate ?? this.endDate,
+      sourceId: sourceId ?? this.sourceId,
+      sourceLabel: sourceLabel ?? this.sourceLabel,
     );
   }
 }

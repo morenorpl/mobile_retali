@@ -87,12 +87,13 @@ class _RunningNotificationBarState extends State<RunningNotificationBar>
 
     try {
       final items = await ApiService.getNotificationItems();
+      unawaited(NotificationService.checkAndTriggerPendingNotifications(items: items));
 
       if (!mounted) return;
 
-      final unread = items.where((it) => !it.isRead).length;
+      final unread = items.where((it) => it.countsAsActiveUnread).length;
       final newText = unread > 0
-          ? "Ada $unread notif yang belum dibaca"
+          ? "Ada $unread pengingat yang belum dibaca"
           : "Tidak ada notif baru";
 
       if (mounted && (newText != _currentText || unread != _unreadCount)) {

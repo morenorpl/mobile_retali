@@ -3,10 +3,20 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../models/notification_model.dart';
 import '../services/api_service.dart';
+import '../services/itinerary_service.dart';
 import '../services/notification_service.dart';
+import 'itinerary/itinerary_detail_page.dart';
+import 'tugas_ceklis/checklist_detail_screen.dart';
 
 class NotificationsScreen extends StatefulWidget {
-  const NotificationsScreen({super.key});
+  final List<NotificationItem>? initialItems;
+  final String? initialFilter;
+
+  const NotificationsScreen({
+    super.key,
+    this.initialItems,
+    this.initialFilter,
+  });
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
@@ -16,7 +26,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   // Retali-Sistem Theme - Navy & Gold Palette
   static const Color primaryDark = Color(0xFF0D1523);
   static const Color primaryNavy = Color(0xFF1B3167);
-  static const Color secondaryNavy = Color(0xFF263754);
   static const Color accentGold = Color(0xFFEAB308);
   static const Color surfaceColor = Colors.white;
   static const Color pageBg = Color(0xFFF8FAFC);
@@ -36,7 +45,17 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   @override
   void initState() {
     super.initState();
-    _fetch();
+    if (widget.initialFilter != null &&
+        const {'Semua', 'Harus Dikerjakan', 'Sebelum'}
+            .contains(widget.initialFilter)) {
+      _selectedFilter = widget.initialFilter!;
+    }
+    if (widget.initialItems != null) {
+      _items = List<NotificationItem>.from(widget.initialItems!);
+      _loading = false;
+    } else {
+      _fetch();
+    }
     NotificationService.addListener(_fetch);
   }
 
@@ -55,6 +74,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
     try {
       final list = await ApiService.getNotificationItems();
+      unawaited(NotificationService.checkAndTriggerPendingNotifications(items: list));
       if (!mounted) return;
       setState(() {
         _items = list;
@@ -240,11 +260,22 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Status Badge & Relative Time Tag
+                      // Status Badge, Source Tag & Relative Time Tag
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          _buildStatusBadge(item, isRead: false),
+                          Expanded(
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                _buildStatusBadge(item, isRead: false),
+                                if (item.sourceLabel != null &&
+                                    item.sourceLabel!.isNotEmpty)
+                                  _buildSourceBadge(item, isRead: false),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                             decoration: BoxDecoration(
@@ -513,31 +544,113 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       ),
                       const SizedBox(height: 24),
 
-                      // Action Button (Tutup)
-                      SizedBox(
-                        width: double.infinity,
-                        height: 50,
-                        child: ElevatedButton.icon(
-                          onPressed: () => Navigator.pop(context),
-                          icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
-                          label: const Text(
-                            'Tutup',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.3,
+                      // Action Buttons (Buka Itinerary / Buka Checklist + Tutup)
+                      if ((item.isItinerary || item.isChecklist) &&
+                          item.sourceId != null &&
+                          item.sourceId!.isNotEmpty) ...[
+                        SizedBox(
+                          width: double.infinity,
+                          height: 50,
+                          child: ElevatedButton.icon(
+                            onPressed: () async {
+                              final nav = Navigator.of(context);
+                              nav.pop();
+                              if (item.isItinerary) {
+                                await nav.push(
+                                  MaterialPageRoute(
+                                    builder: (_) => ItineraryDetailPage(
+                                      service: ItineraryService.forTourLeader(),
+                                      id: item.sourceId!,
+                                    ),
+                                  ),
+                                );
+                              } else if (item.isChecklist) {
+                                final changed = await nav.push(
+                                  MaterialPageRoute(
+                                    builder: (_) => ChecklistDetailScreen(
+                                      checklistId: item.sourceId!,
+                                      title: item.title,
+                                    ),
+                                  ),
+                                );
+                                if (changed == true && mounted) {
+                                  _fetch();
+                                }
+                              }
+                            },
+                            icon: Icon(
+                              item.isItinerary
+                                  ? Icons.route_rounded
+                                  : Icons.checklist_rounded,
+                              size: 19,
                             ),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: primaryNavy,
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
+                            label: Text(
+                              item.isItinerary
+                                  ? 'Buka Itinerary'
+                                  : 'Buka Ceklis Tugas',
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.3,
+                              ),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: primaryNavy,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
                             ),
                           ),
                         ),
-                      ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 46,
+                          child: OutlinedButton(
+                            onPressed: () => Navigator.pop(context),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: textSecondary,
+                              side: const BorderSide(color: borderColor),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            child: const Text(
+                              'Tutup',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ] else
+                        SizedBox(
+                          width: double.infinity,
+                          height: 50,
+                          child: ElevatedButton.icon(
+                            onPressed: () => Navigator.pop(context),
+                            icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+                            label: const Text(
+                              'Tutup',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.3,
+                              ),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: primaryNavy,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -606,20 +719,23 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               const SizedBox(height: 8),
               _guideItem(
                 color: errorRed,
-                title: 'Merah (Saat Kegiatan)',
+                title: 'Merah (Harus Dikerjakan)',
                 desc: 'Waktu pelaksanaan kegiatan telah tiba atau sedang berlangsung saat ini. Memerlukan aksi segera oleh petugas.',
+                soundStatus: NotificationStatus.merah,
               ),
               const SizedBox(height: 10),
               _guideItem(
                 color: warningAmber,
                 title: 'Kuning (Peringatan 12 Jam)',
                 desc: 'Jadwal kegiatan sudah mendesak (< 12 jam lagi). Mengingatkan "12 jam lagi harus dilaksanakan".',
+                soundStatus: NotificationStatus.kuning,
               ),
               const SizedBox(height: 10),
               _guideItem(
                 color: successGreen,
                 title: 'Hijau (Peringatan 24 Jam)',
                 desc: 'Jadwal kegiatan mendekati rentang 12 hingga 24 jam lagi. Mengingatkan "24 jam lagi harus dilaksanakan".',
+                soundStatus: NotificationStatus.hijau,
               ),
               const SizedBox(height: 10),
               _guideItem(
@@ -656,13 +772,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     required Color color,
     required String title,
     required String desc,
+    NotificationStatus? soundStatus,
   }) {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.07),
+        color: color.withValues(alpha: 0.07),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color.withOpacity(0.25)),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -676,7 +793,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               shape: BoxShape.circle,
               boxShadow: [
                 BoxShadow(
-                  color: color.withOpacity(0.35),
+                  color: color.withValues(alpha: 0.35),
                   blurRadius: 4,
                   spreadRadius: 1,
                 ),
@@ -706,6 +823,71 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   ),
                 ),
               ],
+            ),
+          ),
+          if (soundStatus != null) ...[
+            const SizedBox(width: 6),
+            Tooltip(
+              message: 'Putar suara notifikasi',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: () => NotificationService.playNotificationSound(soundStatus),
+                child: Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.14),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.volume_up_rounded,
+                    size: 16,
+                    color: color,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSourceBadge(NotificationItem item, {bool isRead = false}) {
+    final label = item.sourceLabel;
+    if (label == null || label.isEmpty) return const SizedBox.shrink();
+
+    final icon = item.isItinerary
+        ? Icons.route_rounded
+        : item.isChecklist
+            ? Icons.checklist_rounded
+            : Icons.notifications_none_rounded;
+
+    final fg = isRead ? textSecondary : primaryNavy;
+    final bg = isRead
+        ? const Color(0xFFF1F5F9)
+        : primaryNavy.withValues(alpha: 0.08);
+    final bd = isRead
+        ? const Color(0xFFCBD5E1)
+        : primaryNavy.withValues(alpha: 0.2);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: bd, width: 0.9),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 11.5, color: fg),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: isRead ? FontWeight.w500 : FontWeight.w700,
+              color: fg,
             ),
           ),
         ],
@@ -751,193 +933,15 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     );
   }
 
-  Widget _buildSummaryCard({
-    required int total,
-    required int unread,
-    required int redCount,
-    required int yellowCount,
-    required int greenCount,
-  }) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: surfaceColor,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: primaryDark.withOpacity(0.04),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-        border: Border.all(
-          color: borderColor,
-          width: 1,
-        ),
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [primaryNavy, secondaryNavy],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(
-                  Icons.notifications_active_rounded,
-                  color: accentGold,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Ringkasan Pengingat',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      unread > 0
-                          ? '$unread notifikasi belum dibaca'
-                          : 'Semua notifikasi sudah dibaca',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: unread > 0 ? const Color(0xFFD97706) : textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (unread > 0)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: errorRed.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: errorRed.withOpacity(0.3),
-                    ),
-                  ),
-                  child: Text(
-                    '$unread Baru',
-                    style: const TextStyle(
-                      color: errorRed,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 11,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: pageBg,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: borderColor),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _buildMiniStat(
-                  label: 'Saat Kegiatan',
-                  count: redCount,
-                  color: errorRed,
-                  dotColor: errorRed,
-                ),
-                Container(width: 1, height: 24, color: borderColor),
-                _buildMiniStat(
-                  label: '12 Jam',
-                  count: yellowCount,
-                  color: warningAmber,
-                  dotColor: warningAmber,
-                ),
-                Container(width: 1, height: 24, color: borderColor),
-                _buildMiniStat(
-                  label: '24 Jam',
-                  count: greenCount,
-                  color: successGreen,
-                  dotColor: successGreen,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMiniStat({
-    required String label,
-    required int count,
-    required Color color,
-    required Color dotColor,
-  }) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 7,
-              height: 7,
-              decoration: BoxDecoration(
-                color: dotColor,
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: 5),
-            Text(
-              '$count',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w800,
-                color: color,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w500,
-            color: textSecondary,
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _buildFilterChips({
     required int totalCount,
-    required int count24h,
-    required int count12h,
     required int countActive,
+    required int countBefore,
   }) {
     final filters = [
       {'label': 'Semua', 'count': totalCount, 'color': primaryNavy},
-      {'label': 'Saat Kegiatan', 'count': countActive, 'color': errorRed},
-      {'label': '12 Jam', 'count': count12h, 'color': warningAmber},
-      {'label': '24 Jam', 'count': count24h, 'color': successGreen},
+      {'label': 'Harus Dikerjakan', 'count': countActive, 'color': errorRed},
+      {'label': 'Sebelum', 'count': countBefore, 'color': warningAmber},
     ];
 
     return SingleChildScrollView(
@@ -961,7 +965,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               borderRadius: BorderRadius.circular(20),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7.5),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                 decoration: BoxDecoration(
                   color: isSelected ? primaryNavy : surfaceColor,
                   borderRadius: BorderRadius.circular(20),
@@ -972,14 +976,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   boxShadow: isSelected
                       ? [
                           BoxShadow(
-                            color: primaryNavy.withOpacity(0.25),
+                            color: primaryNavy.withValues(alpha: 0.25),
                             blurRadius: 8,
                             offset: const Offset(0, 3),
                           ),
                         ]
                       : [
                           BoxShadow(
-                            color: Colors.black.withOpacity(0.02),
+                            color: Colors.black.withValues(alpha: 0.02),
                             blurRadius: 4,
                             offset: const Offset(0, 2),
                           ),
@@ -1012,7 +1016,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                       decoration: BoxDecoration(
                         color: isSelected
-                            ? Colors.white.withOpacity(0.2)
+                            ? Colors.white.withValues(alpha: 0.2)
                             : const Color(0xFFF1F5F9),
                         borderRadius: BorderRadius.circular(10),
                       ),
@@ -1094,11 +1098,23 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Header bar: Status Badge + Relative Time Tag + Unread Indicator
+                        // Header bar: Status Badge + Source Tag + Relative Time Tag + Unread Indicator
                         Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            _buildStatusBadge(it, isRead: isRead),
-                            const Spacer(),
+                            Expanded(
+                              child: Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: [
+                                  _buildStatusBadge(it, isRead: isRead),
+                                  if (it.sourceLabel != null &&
+                                      it.sourceLabel!.isNotEmpty)
+                                    _buildSourceBadge(it, isRead: isRead),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 6),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                               decoration: BoxDecoration(
@@ -1125,7 +1141,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                 ],
                               ),
                             ),
-                            if (!isRead) ...[
+                            if (it.countsAsActiveUnread) ...[
                               const SizedBox(width: 6),
                               Container(
                                 width: 8,
@@ -1369,7 +1385,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: 36),
             child: Text(
-              'Belum ada notifikasi atau jadwal kegiatan yang ditujukan untuk Anda saat ini.',
+              'Belum ada pengingat otomatis dari Itinerary atau jadwal kegiatan untuk Anda saat ini.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 13,
@@ -1436,19 +1452,20 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final unreadCount = _items.where((e) => !e.isRead).length;
+    final unreadCount = _items.where((e) => e.countsAsActiveUnread).length;
     final totalCount = _items.length;
-    final redCount = _items.where((e) => e.status == NotificationStatus.merah).length;
-    final yellowCount = _items.where((e) => e.status == NotificationStatus.kuning).length;
-    final greenCount = _items.where((e) => e.status == NotificationStatus.hijau).length;
+    final activeCount =
+        _items.where((e) => e.status == NotificationStatus.merah).length;
+    final beforeCount =
+        _items.where((e) => e.status != NotificationStatus.merah).length;
 
     List<NotificationItem> filteredItems = _items;
-    if (_selectedFilter == '24 Jam') {
-      filteredItems = _items.where((e) => e.status == NotificationStatus.hijau).toList();
-    } else if (_selectedFilter == '12 Jam') {
-      filteredItems = _items.where((e) => e.status == NotificationStatus.kuning).toList();
-    } else if (_selectedFilter == 'Saat Kegiatan') {
-      filteredItems = _items.where((e) => e.status == NotificationStatus.merah).toList();
+    if (_selectedFilter == 'Harus Dikerjakan') {
+      filteredItems =
+          _items.where((e) => e.status == NotificationStatus.merah).toList();
+    } else if (_selectedFilter == 'Sebelum') {
+      filteredItems =
+          _items.where((e) => e.status != NotificationStatus.merah).toList();
     }
 
     return Scaffold(
@@ -1496,7 +1513,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             ),
             SizedBox(height: 2),
             Text(
-              'Pemberitahuan & Pengingat Umrah',
+              'Pengingat Otomatis Itinerary & Tugas',
               style: TextStyle(
                 color: Color(0xFFCBD5E1),
                 fontSize: 10.5,
@@ -1604,31 +1621,19 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     : CustomScrollView(
                         physics: const AlwaysScrollableScrollPhysics(),
                         slivers: [
-                          // 1. Summary Counter Card
-                          SliverToBoxAdapter(
-                            child: _buildSummaryCard(
-                              total: totalCount,
-                              unread: unreadCount,
-                              redCount: redCount,
-                              yellowCount: yellowCount,
-                              greenCount: greenCount,
-                            ),
-                          ),
-
-                          // 2. Status Filter Chips (Semua, 24 Jam, 12 Jam, Saat Kegiatan)
+                          // 1. Status Filter Chips (Semua, Harus Dikerjakan, Sebelum)
                           SliverToBoxAdapter(
                             child: Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
+                              padding: const EdgeInsets.fromLTRB(0, 14, 0, 12),
                               child: _buildFilterChips(
                                 totalCount: totalCount,
-                                count24h: greenCount,
-                                count12h: yellowCount,
-                                countActive: redCount,
+                                countActive: activeCount,
+                                countBefore: beforeCount,
                               ),
                             ),
                           ),
 
-                          // 3. Notification List or Filter Empty State
+                          // 2. Notification List or Filter Empty State
                           if (filteredItems.isEmpty)
                             SliverToBoxAdapter(
                               child: _buildFilterEmptyView(),

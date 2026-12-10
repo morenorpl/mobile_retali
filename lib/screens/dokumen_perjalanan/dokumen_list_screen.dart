@@ -1803,7 +1803,7 @@ class _DokumenListScreenState extends State<DokumenListScreen> {
     );
   }
 
-  /// Card Dokumen Horizontal: Cover di sebelah kiri, Teks di sebelah kanan, tombol aksi di bawah
+  /// Card Dokumen Horizontal: Cover di sebelah kiri, Teks di sebelah kanan (ketuk card untuk detail)
   Widget _buildDokumenCard(TravelDocument item) {
     final cleanDesc = _stripHtml(item.description);
     final hasCover = item.hasCover;
@@ -1996,79 +1996,13 @@ class _DokumenListScreenState extends State<DokumenListScreen> {
                   ],
                 ),
 
-                const SizedBox(height: 14),
-                const Divider(color: borderColor, height: 1, thickness: 1),
-                const SizedBox(height: 10),
-
-                // Baris Tombol Aksi (seragam dengan Persiapan Diniyah + dukungan PDF seperti di Web)
-                Row(
-                  children: [
-                    // Tombol Detail
-                    InkWell(
-                      borderRadius: BorderRadius.circular(10),
-                      onTap: () => _showDetailDialog(context, item),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: primaryNavy.withValues(alpha: 0.06),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: primaryNavy.withValues(alpha: 0.15),
-                          ),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.visibility_outlined,
-                              size: 17,
-                              color: primaryNavy,
-                            ),
-                            SizedBox(width: 6),
-                            Text(
-                              "Detail",
-                              style: TextStyle(
-                                color: primaryNavy,
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const Spacer(),
-
-                    // Tombol Aksi Kanan: Buka PDF (jika ada PDF) atau Unduh Cover (seperti Persiapan Diniyah)
-                    if (hasPdf) ...[
-                      if (hasCover) ...[
-                        Tooltip(
-                          message: "Unduh Cover",
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(10),
-                            onTap: () => _downloadImage(context, item),
-                            child: Container(
-                              padding: const EdgeInsets.all(8.5),
-                              decoration: BoxDecoration(
-                                color: accentGold.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(
-                                  color: accentGold.withValues(alpha: 0.45),
-                                ),
-                              ),
-                              child: const Icon(
-                                Icons.download_rounded,
-                                size: 18,
-                                color: primaryDark,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
+                if (hasPdf) ...[
+                  const SizedBox(height: 14),
+                  const Divider(color: borderColor, height: 1, thickness: 1),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
                       ElevatedButton.icon(
                         onPressed: () => _openPdf(context, item),
                         icon: const Icon(
@@ -2098,48 +2032,9 @@ class _DokumenListScreenState extends State<DokumenListScreen> {
                           ),
                         ),
                       ),
-                    ] else
-                      ElevatedButton.icon(
-                        onPressed: hasCover
-                            ? () => _downloadImage(context, item)
-                            : null,
-                        icon: Icon(
-                          Icons.download_rounded,
-                          size: 18,
-                          color:
-                              hasCover ? primaryDark : const Color(0xFF94A3B8),
-                        ),
-                        label: Text(
-                          "Unduh Cover",
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13.5,
-                            color: hasCover
-                                ? primaryDark
-                                : const Color(0xFF94A3B8),
-                            letterSpacing: 0.2,
-                          ),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: accentGold,
-                          disabledBackgroundColor: const Color(0xFFF1F5F9),
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 9,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            side: BorderSide(
-                              color: hasCover
-                                  ? accentGold
-                                  : const Color(0xFFE2E8F0),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),

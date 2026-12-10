@@ -6,8 +6,11 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/notification_model.dart';
+import 'itinerary_service.dart';
 import 'presence_service.dart';
 import 'supabase_service.dart';
+import 'task_notification_bridge.dart';
+import 'tugas_service.dart';
 
 class ApiService {
   static Dio? _dio;
@@ -1161,8 +1164,10 @@ class ApiService {
   }
 
   // =====================
-  // NOTIFICATIONS (SUPABASE CONNECTED)
+  // NOTIFICATIONS (SUPABASE CONNECTED + ITINERARY & CEKLIS TUGAS)
   // =====================
+  static Set<String> _lastLocalNotificationIds = {};
+
   static Future<List<NotificationItem>> getNotificationItems() async {
     final userId = await getCurrentUserId();
     if (userId == null || userId.isEmpty) {
@@ -1248,8 +1253,60 @@ class ApiService {
       }
     }
 
-    // Urutkan notifikasi: yang mendesak / aktif (merah, kuning, hijau) di atas,
-    // lalu urutkan berdasarkan startDate / createdAt terbaru
+    // 3. Hubungkan jadwal Itinerary (seluruh kegiatan) & Ceklis Tugas yang aktif/mendatang
+    final localReadIds = await TaskNotificationBridge.loadLocalReadIds(userId);
+    final Set<String> activeLocalIds = {};
+
+    try {
+      final itineraryService = ItineraryService.forTourLeader();
+      final itineraryRes = await itineraryService.list();
+      final hydratedItineraries = <dynamic>[];
+      for (final it in itineraryRes.data) {
+        if (it.days.isEmpty && (it.daysCount == null || it.daysCount! > 0)) {
+          try {
+            hydratedItineraries.add(await itineraryService.show(it.id));
+          } catch (_) {
+            hydratedItineraries.add(it);
+          }
+        } else {
+          hydratedItineraries.add(it);
+        }
+      }
+      final itineraryNotifs = TaskNotificationBridge.buildItineraryNotifications(
+        hydratedItineraries.cast(),
+        readIds: localReadIds,
+      );
+      for (final n in itineraryNotifs) {
+        if (seenNotifIds.add(n.id)) {
+          items.add(n);
+          activeLocalIds.add(n.id);
+        }
+      }
+    } catch (e) {
+      debugPrint("⚠️ [ApiService.getNotificationItems] Itinerary sync error: $e");
+    }
+
+    try {
+      final checklists = await TugasService.getChecklistList();
+      final checklistNotifs = TaskNotificationBridge.buildChecklistNotifications(
+        checklists,
+        readIds: localReadIds,
+      );
+      for (final n in checklistNotifs) {
+        if (seenNotifIds.add(n.id)) {
+          items.add(n);
+          activeLocalIds.add(n.id);
+        }
+      }
+    } catch (e) {
+      debugPrint("⚠️ [ApiService.getNotificationItems] Checklist sync error: $e");
+    }
+
+    _lastLocalNotificationIds = activeLocalIds;
+
+    // Urutkan notifikasi secara logis:
+    // - Merah (Harus Dikerjakan) di paling atas (terbaru dulu)
+    // - Kuning (12 Jam), Hijau (24 Jam), Abu-Abu (>24 Jam): jadwal terdekat lebih dulu
     items.sort((a, b) {
       final rankA = a.status == NotificationStatus.merah
           ? 0
@@ -1272,7 +1329,10 @@ class ApiService {
 
       final dateA = a.startDate ?? a.createdAt;
       final dateB = b.startDate ?? b.createdAt;
-      return dateB.compareTo(dateA);
+      if (rankA == 0) {
+        return dateB.compareTo(dateA);
+      }
+      return dateA.compareTo(dateB);
     });
 
     return items;
@@ -1291,6 +1351,14 @@ class ApiService {
     final userId = await getCurrentUserId();
     final nowUtc = DateTime.now().toUtc().toIso8601String();
     final client = SupabaseService.client;
+
+    // Tandai seluruh notifikasi Itinerary & Ceklis Tugas yang aktif sebagai sudah dibaca
+    if (_lastLocalNotificationIds.isNotEmpty) {
+      await TaskNotificationBridge.markManyLocalNotificationsRead(
+        userId,
+        _lastLocalNotificationIds,
+      );
+    }
 
     if (client != null && userId != null && userId.isNotEmpty) {
       try {
@@ -1335,6 +1403,14 @@ class ApiService {
 
   static Future<void> markNotificationAsRead(dynamic id) async {
     final userId = await getCurrentUserId();
+    final idStr = id.toString();
+
+    // Notifikasi dari Itinerary / Ceklis Tugas disimpan status bacanya secara lokal
+    if (idStr.startsWith('itinerary_') || idStr.startsWith('checklist_')) {
+      await TaskNotificationBridge.markLocalNotificationRead(userId, idStr);
+      return;
+    }
+
     final nowUtc = DateTime.now().toUtc().toIso8601String();
     final client = SupabaseService.client;
 

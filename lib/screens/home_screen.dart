@@ -105,12 +105,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadUnread() async {
     try {
-      final list = await ApiService.getNotifications();
-      final unread = list.where((n) {
-        final readAt = n["read_at"] ?? n["readAt"];
-        final read = n["read"] ?? false;
-        return readAt == null && read != true;
-      }).length;
+      final list = await ApiService.getNotificationItems();
+      final unread = list.where((n) => n.countsAsActiveUnread).length;
       if (!mounted) return;
       setState(() => _unreadCount = unread);
     } catch (_) {}
@@ -119,6 +115,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _refreshAll() async {
     await _loadUserInfo();
     await _loadUnread();
+    await NotificationService.checkAndTriggerPendingNotifications();
     RunningNotificationBar.refreshGlobal();
   }
 

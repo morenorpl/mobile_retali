@@ -23,6 +23,7 @@ dependencies:
   # Supabase
   supabase_flutter: ^2.8.3
   flutter_local_notifications: ^17.2.1
+  timezone: ^0.9.4
 
   audioplayers: ^5.2.1
   image_picker: ^1.1.2
@@ -76,6 +77,9 @@ flutter:
     - assets/diniyah/Hindari Maksiat Agar Mabrur.png
     - assets/diniyah/Keutamaan Umrah.png
     - assets/sound/Barcode scan.mp3
+    - assets/sound/notif_24jam.wav
+    - assets/sound/notif_12jam.wav
+    - assets/sound/notif_saat_kegiatan.wav
 
 
 flutter_icons:

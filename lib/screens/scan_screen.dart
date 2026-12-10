@@ -13,13 +13,21 @@ import 'riwayat_scan/history_screen.dart';
 enum ScanMode { koper, paspor }
 
 class ScanScreen extends StatefulWidget {
-  const ScanScreen({super.key});
+  final Future<ScanPermissionResult> Function()? requestPermissionsOverride;
+  final Future<ScanPermissionResult> Function()? checkPermissionsOverride;
+
+  const ScanScreen({
+    super.key,
+    this.requestPermissionsOverride,
+    this.checkPermissionsOverride,
+  });
 
   @override
   State<ScanScreen> createState() => _ScanScreenState();
 }
 
-class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
+class _ScanScreenState extends State<ScanScreen>
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   // Retali-Sistem Color Palette (Navy & Gold Theme)
   static const Color primaryDark = Color(0xFF0D1523);
   static const Color primaryNavy = Color(0xFF1B3167);
@@ -36,6 +44,9 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
   bool _isTorchOn = false;
   String? _statusMessage;
   Color _statusColor = Colors.transparent;
+
+  ScanPermissionResult? _permissionResult;
+  bool _isCheckingPermissions = true;
 
   Position? _currentPosition;
   bool _isLoadingLocation = false;
@@ -55,6 +66,7 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
 
     _scanLineController = AnimationController(
       vsync: this,
@@ -89,8 +101,58 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
 
     _scanService = ScanService();
 
-    // Otomatis deteksi koordinat lokasi saat layar dibuka tanpa perlu input pengguna
-    _initLocation();
+    // Wajib cek & minta izin kamera dan lokasi (GPS) sebelum memulai scan
+    _requestPermissionsAndInit();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _recheckPermissions();
+    }
+  }
+
+  Future<void> _requestPermissionsAndInit() async {
+    if (mounted) {
+      setState(() {
+        _isCheckingPermissions = true;
+      });
+    }
+
+    final result = await (widget.requestPermissionsOverride ??
+        PermissionHelper.requestScanPermissions)();
+
+    if (!mounted) return;
+    setState(() {
+      _permissionResult = result;
+      _isCheckingPermissions = false;
+      if (!result.allGranted) {
+        _currentPosition = null;
+      }
+    });
+
+    if (result.allGranted) {
+      _initLocation();
+    }
+  }
+
+  Future<void> _recheckPermissions() async {
+    final result = await (widget.checkPermissionsOverride ??
+        PermissionHelper.checkScanPermissions)();
+
+    if (!mounted) return;
+    final wasGranted = _permissionResult?.allGranted ?? false;
+    setState(() {
+      _permissionResult = result;
+      _isCheckingPermissions = false;
+      if (!result.allGranted) {
+        _currentPosition = null;
+      }
+    });
+
+    if (result.allGranted && (!wasGranted || (_currentPosition == null && !_isLoadingLocation))) {
+      _initLocation();
+    }
   }
 
   Future<void> _initLocation() async {
@@ -107,32 +169,26 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
         if (mounted) {
           setState(() {
             _isLoadingLocation = false;
+            _currentPosition = null;
             _locationStatusText = "GPS nonaktif (aktifkan GPS HP)";
           });
+          await _recheckPermissions();
         }
         return;
       }
 
       LocationPermission permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-        if (permission == LocationPermission.denied) {
-          if (mounted) {
-            setState(() {
-              _isLoadingLocation = false;
-              _locationStatusText = "Izin lokasi ditolak";
-            });
-          }
-          return;
-        }
-      }
-
-      if (permission == LocationPermission.deniedForever) {
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
         if (mounted) {
           setState(() {
             _isLoadingLocation = false;
-            _locationStatusText = "Izin lokasi ditolak permanen";
+            _currentPosition = null;
+            _locationStatusText = permission == LocationPermission.deniedForever
+                ? "Izin lokasi ditolak permanen"
+                : "Izin lokasi ditolak";
           });
+          await _recheckPermissions();
         }
         return;
       }
@@ -148,10 +204,22 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
       }
 
       // Ambil koordinat akurat terbaru
-      final currentPos = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.high,
-        timeLimit: const Duration(seconds: 4),
-      );
+      Position currentPos;
+      try {
+        currentPos = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            timeLimit: Duration(seconds: 6),
+          ),
+        );
+      } catch (_) {
+        currentPos = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.medium,
+            timeLimit: Duration(seconds: 4),
+          ),
+        );
+      }
 
       if (mounted) {
         setState(() {
@@ -174,13 +242,30 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
   }
 
   Future<Position?> _getCoordinates() async {
+    try {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      final permission = await Geolocator.checkPermission();
+      final hasLocationPerm = permission == LocationPermission.always ||
+          permission == LocationPermission.whileInUse;
+
+      if (!serviceEnabled || !hasLocationPerm) {
+        _currentPosition = null;
+        if (mounted) {
+          await _recheckPermissions();
+        }
+        return null;
+      }
+    } catch (_) {}
+
     if (_currentPosition != null) {
       return _currentPosition;
     }
     try {
       final pos = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.medium,
-        timeLimit: const Duration(seconds: 2),
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 3),
+        ),
       );
       _currentPosition = pos;
       return pos;
@@ -197,6 +282,7 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _scanLineController.dispose();
     _pulseController.dispose();
     _cameraController.dispose();
@@ -337,6 +423,9 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
   Future<void> _handleScanKoper(String raw) async {
     try {
       final pos = await _getCoordinates();
+      if (_permissionResult != null && !_permissionResult!.allGranted) {
+        return;
+      }
       final result = await _scanService.scanKoper(
         qrRaw: raw,
         latitude: pos?.latitude,
@@ -366,6 +455,9 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
   Future<void> _handleScanPaspor(String raw) async {
     try {
       final pos = await _getCoordinates();
+      if (_permissionResult != null && !_permissionResult!.allGranted) {
+        return;
+      }
       final result = await _scanService.scanPassport(
         qrRaw: raw,
         latitude: pos?.latitude,
@@ -402,124 +494,119 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<bool>(
-      future: PermissionHelper.requestCameraPermission(),
-      builder: (context, snapshot) {
-        if (!snapshot.hasData) {
-          return const Scaffold(
-            backgroundColor: primaryDark,
-            body: Center(
-              child: CircularProgressIndicator(
-                valueColor: AlwaysStoppedAnimation<Color>(accentGold),
+    if (_isCheckingPermissions || _permissionResult == null) {
+      return const Scaffold(
+        backgroundColor: primaryDark,
+        body: Center(
+          child: CircularProgressIndicator(
+            valueColor: AlwaysStoppedAnimation<Color>(accentGold),
+          ),
+        ),
+      );
+    }
+
+    if (!_permissionResult!.allGranted) {
+      return _buildPermissionDenied(context, _permissionResult!);
+    }
+
+    final size = MediaQuery.of(context).size;
+    final double boxWidth = (size.width * 0.74).clamp(250.0, 310.0);
+    final double boxHeight = boxWidth;
+    final double cutoutTop = (size.height - boxHeight) / 2 - 35;
+
+    return Scaffold(
+      backgroundColor: primaryDark,
+      body: Stack(
+        children: [
+          // 1. Camera Live Stream
+          Positioned.fill(
+            child: MobileScanner(
+              controller: _cameraController,
+              fit: BoxFit.cover,
+              onDetect: _onDetect,
+            ),
+          ),
+
+          // 2. Cinematic Dark Ambient Scrim with Futuristic Viewport
+          Positioned.fill(
+            child: AnimatedBuilder(
+              animation: Listenable.merge([_scanLineAnimation, _pulseAnimation]),
+              builder: (context, _) {
+                return CustomPaint(
+                  size: size,
+                  painter: _ScannerOverlayPainter(
+                    cutoutSize: Size(boxWidth, boxHeight),
+                    borderRadius: 24.0,
+                    bracketColor: _mode == ScanMode.koper
+                        ? accentGold
+                        : const Color(0xFF60A5FA),
+                    scanLineProgress: _scanLineAnimation.value,
+                    pulseValue: _pulseAnimation.value,
+                  ),
+                );
+              },
+            ),
+          ),
+
+          // 3. Floating Glassmorphism Top Bar with Mode Switcher
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: _buildTopBar(context),
+          ),
+
+          // 4. Floating Circular Buttons & Guidance Pill beneath the scanner
+          Positioned(
+            top: cutoutTop + boxHeight + 22,
+            left: 20,
+            right: 20,
+            child: _buildFloatingControlsBar(),
+          ),
+
+          // 5. GPS Location Status Banner at bottom (visible when no overlay)
+          Positioned(
+            bottom: MediaQuery.of(context).padding.bottom + 16,
+            left: 16,
+            right: 16,
+            child: AnimatedOpacity(
+              duration: const Duration(milliseconds: 250),
+              opacity: _statusMessage == null ? 1.0 : 0.0,
+              child: IgnorePointer(
+                ignoring: _statusMessage != null,
+                child: _buildGpsBanner(),
               ),
             ),
-          );
-        }
-
-        if (snapshot.data == false) {
-          return _buildPermissionDenied(context);
-        }
-
-        final size = MediaQuery.of(context).size;
-        final double boxWidth = (size.width * 0.74).clamp(250.0, 310.0);
-        final double boxHeight = boxWidth;
-        final double cutoutTop = (size.height - boxHeight) / 2 - 35;
-
-        return Scaffold(
-          backgroundColor: primaryDark,
-          body: Stack(
-            children: [
-              // 1. Camera Live Stream
-              Positioned.fill(
-                child: MobileScanner(
-                  controller: _cameraController,
-                  fit: BoxFit.cover,
-                  onDetect: _onDetect,
-                ),
-              ),
-
-              // 2. Cinematic Dark Ambient Scrim with Futuristic Viewport
-              Positioned.fill(
-                child: AnimatedBuilder(
-                  animation: Listenable.merge([_scanLineAnimation, _pulseAnimation]),
-                  builder: (context, _) {
-                    return CustomPaint(
-                      size: size,
-                      painter: _ScannerOverlayPainter(
-                        cutoutSize: Size(boxWidth, boxHeight),
-                        borderRadius: 24.0,
-                        bracketColor: _mode == ScanMode.koper
-                            ? accentGold
-                            : const Color(0xFF60A5FA),
-                        scanLineProgress: _scanLineAnimation.value,
-                        pulseValue: _pulseAnimation.value,
-                      ),
-                    );
-                  },
-                ),
-              ),
-
-              // 3. Floating Glassmorphism Top Bar with Mode Switcher
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: _buildTopBar(context),
-              ),
-
-              // 4. Floating Circular Buttons & Guidance Pill beneath the scanner
-              Positioned(
-                top: cutoutTop + boxHeight + 22,
-                left: 20,
-                right: 20,
-                child: _buildFloatingControlsBar(),
-              ),
-
-              // 5. GPS Location Status Banner at bottom (visible when no overlay)
-              Positioned(
-                bottom: MediaQuery.of(context).padding.bottom + 16,
-                left: 16,
-                right: 16,
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 250),
-                  opacity: _statusMessage == null ? 1.0 : 0.0,
-                  child: IgnorePointer(
-                    ignoring: _statusMessage != null,
-                    child: _buildGpsBanner(),
-                  ),
-                ),
-              ),
-
-              // 6. Scan Result Feedback Overlay / Bottom Sheet
-              Positioned(
-                bottom: MediaQuery.of(context).padding.bottom + 16,
-                left: 16,
-                right: 16,
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 320),
-                  switchInCurve: Curves.easeOutBack,
-                  switchOutCurve: Curves.easeInCubic,
-                  transitionBuilder: (child, animation) {
-                    return SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0, 0.25),
-                        end: Offset.zero,
-                      ).animate(animation),
-                      child: FadeTransition(
-                        opacity: animation,
-                        child: child,
-                      ),
-                    );
-                  },
-                  child: _statusMessage != null
-                      ? _buildFeedbackOverlay(context)
-                      : const SizedBox.shrink(),
-                ),
-              ),
-            ],
           ),
-        );
-      },
+
+          // 6. Scan Result Feedback Overlay / Bottom Sheet
+          Positioned(
+            bottom: MediaQuery.of(context).padding.bottom + 16,
+            left: 16,
+            right: 16,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 320),
+              switchInCurve: Curves.easeOutBack,
+              switchOutCurve: Curves.easeInCubic,
+              transitionBuilder: (child, animation) {
+                return SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(0, 0.25),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: FadeTransition(
+                    opacity: animation,
+                    child: child,
+                  ),
+                );
+              },
+              child: _statusMessage != null
+                  ? _buildFeedbackOverlay(context)
+                  : const SizedBox.shrink(),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1357,9 +1444,84 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
   }
 
   // ==========================================
-  // CAMERA PERMISSION DENIED SCREEN
+  // CAMERA & LOCATION PERMISSION DENIED SCREEN
   // ==========================================
-  Widget _buildPermissionDenied(BuildContext context) {
+  Widget _buildPermissionDenied(
+    BuildContext context,
+    ScanPermissionResult result,
+  ) {
+    final bool missingCamera = !result.cameraGranted;
+    final bool missingLocationPerm = !result.locationGranted;
+    final bool missingGpsService =
+        result.cameraGranted && result.locationGranted && !result.locationServiceEnabled;
+
+    final IconData headerIcon;
+    final String title;
+    final String description;
+
+    if (missingCamera && missingLocationPerm) {
+      headerIcon = Icons.qr_code_scanner_rounded;
+      title = "Izin Kamera & Lokasi Diperlukan";
+      description =
+          "Aplikasi retali sistem Zero Complaint memerlukan akses kamera untuk memindai QR koper & paspor serta akses lokasi GPS untuk mencatat koordinat pemindaian.";
+    } else if (missingCamera) {
+      headerIcon = Icons.no_photography_rounded;
+      title = "Izin Kamera Diperlukan";
+      description =
+          "Aplikasi retali sistem Zero Complaint memerlukan akses kamera untuk memindai kode QR koper dan paspor jamaah secara akurat.";
+    } else if (missingLocationPerm) {
+      headerIcon = Icons.location_off_rounded;
+      title = "Izin Lokasi Diperlukan";
+      description =
+          "Aplikasi retali sistem Zero Complaint memerlukan izin akses lokasi untuk mencatat koordinat GPS saat memindai koper dan paspor jamaah.";
+    } else {
+      headerIcon = Icons.gps_off_rounded;
+      title = "Aktifkan Layanan Lokasi (GPS)";
+      description =
+          "GPS pada perangkat Anda sedang nonaktif. Aktifkan layanan lokasi agar koordinat pemindaian koper dan paspor dapat tercatat otomatis.";
+    }
+
+    final IconData buttonIcon;
+    final String buttonLabel;
+    final VoidCallback onPrimaryPressed;
+
+    if (result.hasPermanentDenial) {
+      buttonIcon = Icons.settings_rounded;
+      buttonLabel = "Buka Pengaturan Aplikasi";
+      onPrimaryPressed = () async {
+        await PermissionHelper.openSettings();
+      };
+    } else if (missingCamera && missingLocationPerm) {
+      buttonIcon = Icons.verified_user_rounded;
+      buttonLabel = "Izinkan Kamera & Lokasi";
+      onPrimaryPressed = _requestPermissionsAndInit;
+    } else if (missingCamera) {
+      buttonIcon = Icons.camera_alt_rounded;
+      buttonLabel = "Izinkan Akses Kamera";
+      onPrimaryPressed = _requestPermissionsAndInit;
+    } else if (missingLocationPerm) {
+      buttonIcon = Icons.my_location_rounded;
+      buttonLabel = "Izinkan Akses Lokasi";
+      onPrimaryPressed = _requestPermissionsAndInit;
+    } else {
+      buttonIcon = Icons.gps_fixed_rounded;
+      buttonLabel = "Aktifkan Lokasi (GPS)";
+      onPrimaryPressed = () async {
+        await PermissionHelper.openLocationSettings();
+      };
+    }
+
+    final String cameraStatusLabel = result.cameraGranted
+        ? "Diizinkan"
+        : (result.cameraPermanentlyDenied ? "Ditolak Permanen" : "Belum Diizinkan");
+
+    final String locationStatusLabel = !result.locationGranted
+        ? (result.locationPermanentlyDenied ? "Ditolak Permanen" : "Belum Diizinkan")
+        : (result.locationServiceEnabled ? "Diizinkan & Aktif" : "GPS Nonaktif");
+
+    final bool locationReady =
+        result.locationGranted && result.locationServiceEnabled;
+
     return Scaffold(
       backgroundColor: primaryDark,
       body: Container(
@@ -1371,115 +1533,251 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
           ),
         ),
         child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Column(
-              children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: _buildGlassCircleButton(
-                    icon: Icons.arrow_back_ios_new_rounded,
-                    tooltip: "Kembali",
-                    onTap: () => Navigator.pop(context),
-                  ),
-                ),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.all(28),
-                  decoration: BoxDecoration(
-                    color: secondaryNavy.withValues(alpha: 0.45),
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.12),
-                      width: 1,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.4),
-                        blurRadius: 20,
-                        offset: const Offset(0, 8),
-                      ),
-                    ],
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              return SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: constraints.maxHeight - 24,
                   ),
                   child: Column(
-                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: _buildGlassCircleButton(
+                          icon: Icons.arrow_back_ios_new_rounded,
+                          tooltip: "Kembali",
+                          onTap: () => Navigator.pop(context),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
                       Container(
-                        width: 76,
-                        height: 76,
+                        padding: const EdgeInsets.all(26),
                         decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: accentGold.withValues(alpha: 0.15),
+                          color: secondaryNavy.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(24),
                           border: Border.all(
-                            color: accentGold.withValues(alpha: 0.6),
-                            width: 2,
+                            color: Colors.white.withValues(alpha: 0.12),
+                            width: 1,
                           ),
                           boxShadow: [
                             BoxShadow(
-                              color: accentGold.withValues(alpha: 0.25),
-                              blurRadius: 16,
-                              spreadRadius: 2,
+                              color: Colors.black.withValues(alpha: 0.4),
+                              blurRadius: 20,
+                              offset: const Offset(0, 8),
                             ),
                           ],
                         ),
-                        child: const Icon(
-                          Icons.no_photography_rounded,
-                          size: 38,
-                          color: accentGold,
-                        ),
-                      ),
-                      const SizedBox(height: 22),
-                      const Text(
-                        "Izin Kamera Diperlukan",
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      const Text(
-                        "Aplikasi retali sistem Zero Complaint memerlukan akses kamera untuk memindai kode QR koper dan paspor jamaah secara akurat.",
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Color(0xFF94A3B8),
-                          fontSize: 13,
-                          height: 1.5,
-                        ),
-                      ),
-                      const SizedBox(height: 26),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 48,
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: accentGold,
-                            foregroundColor: primaryDark,
-                            elevation: 4,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 76,
+                              height: 76,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: accentGold.withValues(alpha: 0.15),
+                                border: Border.all(
+                                  color: accentGold.withValues(alpha: 0.6),
+                                  width: 2,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: accentGold.withValues(alpha: 0.25),
+                                    blurRadius: 16,
+                                    spreadRadius: 2,
+                                  ),
+                                ],
+                              ),
+                              child: Icon(
+                                headerIcon,
+                                size: 38,
+                                color: accentGold,
+                              ),
                             ),
-                          ),
-                          icon: const Icon(Icons.camera_alt_rounded, size: 20),
-                          label: const Text(
-                            "Izinkan Akses Kamera",
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
+                            const SizedBox(height: 20),
+                            Text(
+                              title,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 19,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
-                          ),
-                          onPressed: () => setState(() {}),
+                            const SizedBox(height: 10),
+                            Text(
+                              description,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Color(0xFF94A3B8),
+                                fontSize: 13,
+                                height: 1.5,
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: primaryDark.withValues(alpha: 0.55),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.08),
+                                  width: 1,
+                                ),
+                              ),
+                              child: Column(
+                                children: [
+                                  _buildPermissionStatusRow(
+                                    icon: Icons.camera_alt_rounded,
+                                    title: "Akses Kamera",
+                                    subtitle: "Untuk memindai QR koper & paspor",
+                                    isReady: result.cameraGranted,
+                                    statusText: cameraStatusLabel,
+                                  ),
+                                  Divider(
+                                    height: 16,
+                                    color: Colors.white.withValues(alpha: 0.08),
+                                  ),
+                                  _buildPermissionStatusRow(
+                                    icon: Icons.location_on_rounded,
+                                    title: "Akses Lokasi (GPS)",
+                                    subtitle: "Untuk mencatat koordinat pemindaian",
+                                    isReady: locationReady,
+                                    statusText: locationStatusLabel,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 22),
+                            SizedBox(
+                              width: double.infinity,
+                              height: 48,
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: accentGold,
+                                  foregroundColor: primaryDark,
+                                  elevation: 4,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                ),
+                                icon: Icon(buttonIcon, size: 20),
+                                label: Text(
+                                  buttonLabel,
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                onPressed: onPrimaryPressed,
+                              ),
+                            ),
+                            if (result.hasPermanentDenial || missingGpsService) ...[
+                              const SizedBox(height: 10),
+                              TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: Colors.white70,
+                                ),
+                                icon: const Icon(Icons.refresh_rounded, size: 18),
+                                label: const Text(
+                                  "Periksa Ulang Izin",
+                                  style: TextStyle(fontSize: 13),
+                                ),
+                                onPressed: _recheckPermissions,
+                              ),
+                            ],
+                          ],
                         ),
                       ),
+                      const SizedBox(height: 16),
                     ],
                   ),
                 ),
-                const Spacer(),
-              ],
-            ),
+              );
+            },
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildPermissionStatusRow({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required bool isReady,
+    required String statusText,
+  }) {
+    final Color badgeColor = isReady ? successGreen : warningAmber;
+    return Row(
+      children: [
+        Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: badgeColor.withValues(alpha: 0.15),
+          ),
+          child: Icon(icon, size: 18, color: badgeColor),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                subtitle,
+                style: const TextStyle(
+                  color: textMuted,
+                  fontSize: 11,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: badgeColor.withValues(alpha: 0.16),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: badgeColor.withValues(alpha: 0.45),
+              width: 1,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                isReady ? Icons.check_circle_rounded : Icons.error_outline_rounded,
+                size: 12,
+                color: badgeColor,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                statusText,
+                style: TextStyle(
+                  color: badgeColor,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

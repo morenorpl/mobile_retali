@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/notif_24jam,@raw/notif_12jam,@raw/notif_saat_kegiatan,@drawable/ic_alarm_notif" />

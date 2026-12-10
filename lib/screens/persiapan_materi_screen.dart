@@ -186,19 +186,19 @@ class _PersiapanMateriScreenState extends State<PersiapanMateriScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      barrierColor: primaryDark.withOpacity(0.65),
+      barrierColor: primaryDark.withValues(alpha: 0.65),
       builder: (modalCtx) {
         return Container(
           constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(modalCtx).size.height * 0.90,
-            maxWidth: 640,
+            maxHeight: MediaQuery.of(modalCtx).size.height * 0.92,
+            maxWidth: 680,
           ),
           margin: EdgeInsets.only(
-            left: MediaQuery.of(modalCtx).size.width > 640
-                ? (MediaQuery.of(modalCtx).size.width - 640) / 2
+            left: MediaQuery.of(modalCtx).size.width > 680
+                ? (MediaQuery.of(modalCtx).size.width - 680) / 2
                 : 0,
-            right: MediaQuery.of(modalCtx).size.width > 640
-                ? (MediaQuery.of(modalCtx).size.width - 640) / 2
+            right: MediaQuery.of(modalCtx).size.width > 680
+                ? (MediaQuery.of(modalCtx).size.width - 680) / 2
                 : 0,
           ),
           decoration: const BoxDecoration(
@@ -231,16 +231,16 @@ class _PersiapanMateriScreenState extends State<PersiapanMateriScreen> {
 
               // Modal Top Navigation Bar
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
                 child: Row(
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
-                        color: accentGold.withOpacity(0.16),
+                        color: accentGold.withValues(alpha: 0.16),
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(
-                          color: accentGold.withOpacity(0.4),
+                          color: accentGold.withValues(alpha: 0.4),
                           width: 1,
                         ),
                       ),
@@ -290,7 +290,7 @@ class _PersiapanMateriScreenState extends State<PersiapanMateriScreen> {
               // Scrollable Document Body
               Expanded(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -300,7 +300,7 @@ class _PersiapanMateriScreenState extends State<PersiapanMateriScreen> {
                         style: const TextStyle(
                           color: textPrimary,
                           fontWeight: FontWeight.w800,
-                          fontSize: 22,
+                          fontSize: 21,
                           height: 1.3,
                         ),
                       ),
@@ -309,9 +309,9 @@ class _PersiapanMateriScreenState extends State<PersiapanMateriScreen> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                           decoration: BoxDecoration(
-                            color: primaryNavy.withOpacity(0.07),
+                            color: primaryNavy.withValues(alpha: 0.07),
                             borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: primaryNavy.withOpacity(0.15)),
+                            border: Border.all(color: primaryNavy.withValues(alpha: 0.15)),
                           ),
                           child: Text(
                             item.subTitle!.trim(),
@@ -323,115 +323,64 @@ class _PersiapanMateriScreenState extends State<PersiapanMateriScreen> {
                           ),
                         ),
                       ],
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 16),
 
-                      // Section Header Pratinjau Cover Modul
-                      Row(
-                        children: [
-                          const Icon(Icons.image_outlined, size: 20, color: primaryNavy),
-                          const SizedBox(width: 8),
-                          const Text(
-                            "Pratinjau Cover Modul",
-                            style: TextStyle(
-                              color: textPrimary,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const Spacer(),
-                          if (hasCover)
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
-                              decoration: BoxDecoration(
-                                color: successColor.withOpacity(0.12),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: const Text(
-                                "Ada Cover",
-                                style: TextStyle(
-                                  color: successColor,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            )
-                          else
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF94A3B8).withOpacity(0.15),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: const Text(
-                                "Tanpa Cover",
-                                style: TextStyle(
-                                  color: textSecondary,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-
-                      // Pratinjau Gambar Cover Modul
+                      // Gambar Cover Modul (langsung tampil bersih tanpa header "Pratinjau Cover Modul" / "Ada Cover")
                       if (hasCover) ...[
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(16),
-                          child: Container(
-                            width: double.infinity,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF8FAFC),
-                              border: Border.all(color: borderColor, width: 1.2),
-                              borderRadius: BorderRadius.circular(16),
-                            ),
+                        Container(
+                          width: double.infinity,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF8FAFC),
+                            border: Border.all(color: borderColor, width: 1.2),
+                            borderRadius: BorderRadius.circular(18),
+                            boxShadow: [
+                              BoxShadow(
+                                color: primaryDark.withValues(alpha: 0.05),
+                                blurRadius: 12,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(17),
                             child: Stack(
                               children: [
-                                Container(
-                                  constraints: const BoxConstraints(maxHeight: 280),
-                                  width: double.infinity,
-                                  child: _buildCoverImage(item.displayCover!),
+                                GestureDetector(
+                                  onTap: () => _openFullScreenImage(context, item),
+                                  child: Container(
+                                    constraints: const BoxConstraints(maxHeight: 300),
+                                    width: double.infinity,
+                                    child: _buildCoverImage(item.displayCover!),
+                                  ),
                                 ),
                                 Positioned(
                                   bottom: 12,
                                   right: 12,
-                                  child: Material(
-                                    color: primaryDark.withOpacity(0.85),
-                                    borderRadius: BorderRadius.circular(10),
-                                    child: InkWell(
-                                      borderRadius: BorderRadius.circular(10),
-                                      onTap: () => _openFullScreenImage(context, item),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 12,
-                                          vertical: 7,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          borderRadius: BorderRadius.circular(10),
-                                          border: Border.all(
-                                            color: accentGold.withOpacity(0.5),
-                                            width: 1,
+                                  child: Tooltip(
+                                    message: "Unduh Cover",
+                                    child: Material(
+                                      color: primaryDark.withValues(alpha: 0.85),
+                                      shape: const CircleBorder(),
+                                      elevation: 3,
+                                      shadowColor: Colors.black38,
+                                      child: InkWell(
+                                        customBorder: const CircleBorder(),
+                                        onTap: () => _downloadImage(modalCtx, item),
+                                        child: Container(
+                                          width: 42,
+                                          height: 42,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: accentGold.withValues(alpha: 0.65),
+                                              width: 1.4,
+                                            ),
                                           ),
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: const [
-                                            Icon(
-                                              Icons.fullscreen_rounded,
-                                              color: accentGold,
-                                              size: 18,
-                                            ),
-                                            SizedBox(width: 6),
-                                            Text(
-                                              "Layar Penuh (Zoom)",
-                                              style: TextStyle(
-                                                color: Colors.white,
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w700,
-                                              ),
-                                            ),
-                                          ],
+                                          child: const Icon(
+                                            Icons.download_rounded,
+                                            color: accentGold,
+                                            size: 21,
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -441,38 +390,7 @@ class _PersiapanMateriScreenState extends State<PersiapanMateriScreen> {
                             ),
                           ),
                         ),
-                        const SizedBox(height: 20),
-                      ] else ...[
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF8FAFC),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: borderColor),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: const [
-                              Icon(
-                                Icons.image_not_supported_outlined,
-                                color: textMuted,
-                                size: 40,
-                              ),
-                              SizedBox(height: 10),
-                              Text(
-                                "Modul ini tidak menyertakan berkas gambar cover.",
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: textSecondary,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 18),
                       ],
 
                       // Ringkasan Deskripsi
@@ -488,8 +406,8 @@ class _PersiapanMateriScreenState extends State<PersiapanMateriScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
-                                children: const [
+                              const Row(
+                                children: [
                                   Icon(
                                     Icons.info_outline_rounded,
                                     color: primaryNavy,
@@ -545,6 +463,7 @@ class _PersiapanMateriScreenState extends State<PersiapanMateriScreen> {
 
                       if (cleanDesc.isEmpty && cleanContent.isEmpty && !hasCover)
                         Container(
+                          width: double.infinity,
                           padding: const EdgeInsets.all(18),
                           decoration: BoxDecoration(
                             color: background,
@@ -564,7 +483,7 @@ class _PersiapanMateriScreenState extends State<PersiapanMateriScreen> {
                 ),
               ),
 
-              // Fixed Bottom Action Bar
+              // Fixed Bottom Action Bar (hanya tombol Salin)
               Container(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                 decoration: BoxDecoration(
@@ -572,7 +491,7 @@ class _PersiapanMateriScreenState extends State<PersiapanMateriScreen> {
                   border: const Border(top: BorderSide(color: borderColor)),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.04),
+                      color: Colors.black.withValues(alpha: 0.04),
                       blurRadius: 8,
                       offset: const Offset(0, -2),
                     ),
@@ -580,64 +499,29 @@ class _PersiapanMateriScreenState extends State<PersiapanMateriScreen> {
                 ),
                 child: SafeArea(
                   top: false,
-                  child: Row(
-                    children: [
-                      // Tombol Salin Teks
-                      Expanded(
-                        flex: 1,
-                        child: OutlinedButton.icon(
-                          onPressed: () => _copyMateriText(modalCtx, item),
-                          icon: const Icon(Icons.copy_rounded, size: 18),
-                          label: const Text(
-                            "Salin",
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: primaryNavy,
-                            side: const BorderSide(color: primaryNavy, width: 1.2),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: () => _copyMateriText(modalCtx, item),
+                      icon: const Icon(Icons.copy_rounded, size: 19),
+                      label: const Text(
+                        "Salin",
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                          letterSpacing: 0.2,
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      // Tombol Unduh Cover dengan Gold Accent (Disabled bila !hasCover)
-                      Expanded(
-                        flex: 2,
-                        child: ElevatedButton.icon(
-                          onPressed: hasCover ? () => _downloadImage(modalCtx, item) : null,
-                          icon: Icon(
-                            Icons.download_rounded,
-                            size: 19,
-                            color: hasCover ? primaryDark : const Color(0xFF94A3B8),
-                          ),
-                          label: Text(
-                            "Unduh Cover",
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 14.5,
-                              color: hasCover ? primaryDark : const Color(0xFF94A3B8),
-                              letterSpacing: 0.2,
-                            ),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: accentGold,
-                            disabledBackgroundColor: const Color(0xFFF1F5F9),
-                            foregroundColor: primaryDark,
-                            elevation: 0,
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              side: BorderSide(
-                                color: hasCover ? accentGold : const Color(0xFFE2E8F0),
-                              ),
-                            ),
-                          ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: primaryNavy,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
                         ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -1011,7 +895,7 @@ class _PersiapanMateriScreenState extends State<PersiapanMateriScreen> {
   /// Hero Header Banner dengan ilustrasi kategori dan aksen gold
   Widget _buildHeroBanner() {
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+      margin: const EdgeInsets.fromLTRB(12, 14, 12, 18),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           colors: [primaryDark, primaryNavy, secondaryNavy],
@@ -1165,12 +1049,12 @@ class _PersiapanMateriScreenState extends State<PersiapanMateriScreen> {
   /// List Materi dengan header judul section
   Widget _buildMateriList(List<PersiapanMateri> list) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.only(bottom: 14, left: 2, right: 2),
+            padding: const EdgeInsets.only(bottom: 14, left: 4, right: 4),
             child: Row(
               children: [
                 const Icon(Icons.library_books_rounded, size: 20, color: primaryNavy),
@@ -1188,7 +1072,7 @@ class _PersiapanMateriScreenState extends State<PersiapanMateriScreen> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: primaryNavy.withOpacity(0.08),
+                    color: primaryNavy.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
@@ -1218,20 +1102,21 @@ class _PersiapanMateriScreenState extends State<PersiapanMateriScreen> {
     );
   }
 
-  /// Card Materi Horizontal: Image di sebelah kiri, Text di sebelah kanan, tombol Detail & Unduh Cover di bawah
+  /// Card Materi Horizontal: Image di sebelah kiri, Text di sebelah kanan (ketuk card untuk detail)
   Widget _buildMateriCard(PersiapanMateri item, int index) {
     final cleanDesc = _stripHtml(item.description);
     final hasCover = item.displayCover != null && item.displayCover!.trim().isNotEmpty;
 
     return Container(
+      width: double.infinity,
       decoration: BoxDecoration(
         color: cardBg,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: borderColor, width: 1.2),
         boxShadow: [
           BoxShadow(
-            color: primaryDark.withOpacity(0.04),
-            blurRadius: 12,
+            color: primaryDark.withValues(alpha: 0.045),
+            blurRadius: 14,
             offset: const Offset(0, 4),
           ),
         ],
@@ -1240,199 +1125,119 @@ class _PersiapanMateriScreenState extends State<PersiapanMateriScreen> {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
-          splashColor: primaryNavy.withOpacity(0.06),
-          highlightColor: primaryNavy.withOpacity(0.03),
+          splashColor: primaryNavy.withValues(alpha: 0.06),
+          highlightColor: primaryNavy.withValues(alpha: 0.03),
           onTap: () => _showDetailDialog(context, item),
           child: Padding(
-            padding: const EdgeInsets.all(14.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                // Row utama: Gambar di sebelah kiri, Text di sebelah kanan
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Gambar / Thumbnail Cover di bagian kiri (Rounded Squircle 88x88)
-                    ClipRRect(
+                // Gambar / Thumbnail Cover di bagian kiri (Rounded Squircle 96x96)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: Container(
+                    width: 96,
+                    height: 96,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF1F5F9),
                       borderRadius: BorderRadius.circular(16),
-                      child: Container(
-                        width: 88,
-                        height: 88,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF1F5F9),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: borderColor, width: 1),
-                        ),
-                        child: hasCover
-                            ? Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  _buildCoverImage(
-                                    item.displayCover!,
-                                    fit: BoxFit.cover,
-                                    width: 88,
-                                    height: 88,
-                                  ),
-                                ],
-                              )
-                            : Container(
-                                decoration: const BoxDecoration(
-                                  gradient: LinearGradient(
-                                    colors: [primaryDark, primaryNavy],
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                  ),
-                                ),
-                                child: Center(
-                                  child: Icon(
-                                    _isDiniyah ? Icons.menu_book_rounded : Icons.handyman_rounded,
-                                    color: accentGold,
-                                    size: 34,
-                                  ),
-                                ),
-                              ),
-                      ),
+                      border: Border.all(color: borderColor, width: 1),
                     ),
-                    const SizedBox(width: 14),
-
-                    // Teks di bagian kanan
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // Subtitle Badge jika ada
-                          if (item.subTitle != null && item.subTitle!.trim().isNotEmpty) ...[
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-                              margin: const EdgeInsets.only(bottom: 6),
-                              decoration: BoxDecoration(
-                                color: primaryNavy.withOpacity(0.07),
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: primaryNavy.withOpacity(0.12)),
-                              ),
-                              child: Text(
-                                item.subTitle!.trim(),
-                                style: const TextStyle(
-                                  color: primaryNavy,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                    child: hasCover
+                        ? _buildCoverImage(
+                            item.displayCover!,
+                            fit: BoxFit.cover,
+                            width: 96,
+                            height: 96,
+                          )
+                        : Container(
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [primaryDark, primaryNavy],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
                               ),
                             ),
-                          ],
+                            child: Center(
+                              child: Icon(
+                                _isDiniyah ? Icons.menu_book_rounded : Icons.handyman_rounded,
+                                color: accentGold,
+                                size: 36,
+                              ),
+                            ),
+                          ),
+                  ),
+                ),
+                const SizedBox(width: 16),
 
-                          // Judul Modul (Besar & Terbaca Jelas)
-                          Text(
-                            item.title,
+                // Teks di bagian kanan (lebih lega dan rapi)
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      // Subtitle Badge jika ada
+                      if (item.subTitle != null && item.subTitle!.trim().isNotEmpty) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                          margin: const EdgeInsets.only(bottom: 6),
+                          decoration: BoxDecoration(
+                            color: primaryNavy.withValues(alpha: 0.07),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: primaryNavy.withValues(alpha: 0.12)),
+                          ),
+                          child: Text(
+                            item.subTitle!.trim(),
                             style: const TextStyle(
-                              color: textPrimary,
-                              fontSize: 17.5,
-                              fontWeight: FontWeight.w800,
-                              height: 1.25,
+                              color: primaryNavy,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
                             ),
-                            maxLines: 2,
+                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-
-                          const SizedBox(height: 6),
-
-                          // Ringkasan Deskripsi Teks
-                          if (cleanDesc.isNotEmpty)
-                            Text(
-                              cleanDesc,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: textSecondary,
-                                fontSize: 13.5,
-                                height: 1.4,
-                              ),
-                            )
-                          else
-                            const Text(
-                              "Ketuk untuk membaca modul lengkap.",
-                              style: TextStyle(
-                                color: textMuted,
-                                fontSize: 13,
-                                fontStyle: FontStyle.italic,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 14),
-                const Divider(color: borderColor, height: 1, thickness: 1),
-                const SizedBox(height: 10),
-
-                // Baris Tombol Aksi: "Detail" & "Unduh Cover"
-                Row(
-                  children: [
-                    // Tombol Detail
-                    InkWell(
-                      borderRadius: BorderRadius.circular(10),
-                      onTap: () => _showDetailDialog(context, item),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: primaryNavy.withOpacity(0.06),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: primaryNavy.withOpacity(0.15)),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: const [
-                            Icon(Icons.visibility_outlined, size: 17, color: primaryNavy),
-                            SizedBox(width: 6),
-                            Text(
-                              "Detail",
-                              style: TextStyle(
-                                color: primaryNavy,
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const Spacer(),
+                      ],
 
-                    // Tombol Unduh Cover (Dinonaktifkan bila saat tidak ada data image)
-                    ElevatedButton.icon(
-                      onPressed: hasCover ? () => _downloadImage(context, item) : null,
-                      icon: Icon(
-                        Icons.download_rounded,
-                        size: 18,
-                        color: hasCover ? primaryDark : const Color(0xFF94A3B8),
-                      ),
-                      label: Text(
-                        "Unduh Cover",
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13.5,
-                          color: hasCover ? primaryDark : const Color(0xFF94A3B8),
-                          letterSpacing: 0.2,
+                      // Judul Modul (Besar & Terbaca Jelas)
+                      Text(
+                        item.title,
+                        style: const TextStyle(
+                          color: textPrimary,
+                          fontSize: 17.5,
+                          fontWeight: FontWeight.w800,
+                          height: 1.28,
                         ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: accentGold,
-                        disabledBackgroundColor: const Color(0xFFF1F5F9),
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          side: BorderSide(
-                            color: hasCover ? accentGold : const Color(0xFFE2E8F0),
+
+                      const SizedBox(height: 6),
+
+                      // Ringkasan Deskripsi Teks
+                      if (cleanDesc.isNotEmpty)
+                        Text(
+                          cleanDesc,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: textSecondary,
+                            fontSize: 13.5,
+                            height: 1.45,
+                          ),
+                        )
+                      else
+                        const Text(
+                          "Ketuk untuk membaca modul lengkap.",
+                          style: TextStyle(
+                            color: textMuted,
+                            fontSize: 13,
+                            fontStyle: FontStyle.italic,
                           ),
                         ),
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ],
             ),
